@@ -1,7 +1,7 @@
-import { useTranslation } from "../../context/useTranslation";
 import React from "react";
 import { ConfirmModal } from "../../components/ConfirmModal";
 import type { AdminUser } from "./types";
+import { useLocale } from "../../context/useLocale";
 
 type PasswordResult = {
   email: string;
@@ -25,21 +25,18 @@ export const UserActionModals: React.FC<UserActionModalsProps> = ({
   onCopyPassword,
   onClosePassword,
 }) => {
-  const tr = useTranslation();
+  const { t } = useLocale();
   return (
     <>
       <ConfirmModal
         isOpen={Boolean(impersonateTarget)}
-        title={tr("Start impersonation?")}
+        title={t("admin.impersonate.title")}
         message={
           impersonateTarget
-            ? tr(
-                "You will act as {0} until you stop impersonation. Continue?",
-                { 0: impersonateTarget.email },
-              )
+            ? t("admin.impersonate.message", { email: impersonateTarget.email })
             : ""
         }
-        confirmText={tr("Impersonate")}
+        confirmText={t("admin.impersonate.confirm")}
         onConfirm={() => {
           if (impersonateTarget) {
             void onConfirmImpersonation(impersonateTarget);
@@ -51,20 +48,18 @@ export const UserActionModals: React.FC<UserActionModalsProps> = ({
 
       <ConfirmModal
         isOpen={Boolean(resetPasswordResult)}
-        title={tr("Temporary password")}
+        title={t("admin.tempPassword.title")}
         message={
           resetPasswordResult ? (
             <div className="space-y-3">
-              <div className="text-xs">
-                {tr("Temporary password for")}{" "}
+              <div>
+                {t("admin.tempPassword.forPrefix")}{" "}
                 <span className="font-bold text-slate-900 dark:text-neutral-100">
                   {resetPasswordResult.email}
                 </span>
-                {tr(
-                  ". They will be prompted to set a new password after signing in.",
-                )}{" "}
+                {t("admin.tempPassword.forSuffix")}
               </div>
-              <div className="break-all rounded-xl border-2 border-black bg-white px-3 py-2 text-sm font-semibold tracking-tight text-slate-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100">
+              <div className="ui-code break-all text-sm font-bold">
                 {resetPasswordResult.tempPassword}
               </div>
             </div>
@@ -72,8 +67,8 @@ export const UserActionModals: React.FC<UserActionModalsProps> = ({
             ""
           )
         }
-        confirmText={tr("Copy")}
-        cancelText={tr("Close")}
+        confirmText={t("common.copy")}
+        cancelText={t("common.close")}
         isDangerous={false}
         variant="success"
         onConfirm={() => {

@@ -1,31 +1,39 @@
-import { useTranslation } from "../context/useTranslation";
 import React from "react";
-import { PlayfulSelect } from "./PlayfulSelect";
+import { Eye, Pencil } from "lucide-react";
+import { PlayfulSelect, type PlayfulSelectOption } from "./PlayfulSelect";
 import type { CollectionShareRole } from "../types";
+import { useLocale } from "../context/useLocale";
 
 export const RoleSelect: React.FC<{
   value: CollectionShareRole;
   onChange: (val: string) => void;
-  extraOptions?: { label: string; value: string; danger?: boolean }[];
-}> = ({ value, onChange, extraOptions = [] }) => {
-  const tr = useTranslation();
-  const ROLE_OPTIONS: {
-    label: string;
-    value: CollectionShareRole;
-    danger?: boolean;
-  }[] = [
-    { label: tr("Viewer"), value: "view" },
-    { label: tr("Editor"), value: "edit" },
+  size?: "sm" | "md";
+  ariaLabel?: string;
+  extraOptions?: PlayfulSelectOption[];
+}> = ({ value, onChange, size = "md", ariaLabel, extraOptions = [] }) => {
+  const { t } = useLocale();
+  const iconSize = size === "sm" ? 13 : 14;
+  const options: PlayfulSelectOption[] = [
+    {
+      label: t("sidebar.viewer"),
+      value: "view",
+      icon: <Eye size={iconSize} />,
+    },
+    {
+      label: t("sidebar.editor"),
+      value: "edit",
+      icon: <Pencil size={iconSize} />,
+    },
+    ...extraOptions,
   ];
-
-  const options = [...ROLE_OPTIONS, ...extraOptions];
   return (
     <PlayfulSelect
-      ariaLabel={tr("Collection access")}
+      ariaLabel={ariaLabel ?? t("collection.access")}
       value={value}
       onChange={onChange}
       options={options}
       align="right"
+      size={size}
       portal
     />
   );

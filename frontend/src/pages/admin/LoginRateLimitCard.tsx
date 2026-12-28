@@ -1,4 +1,3 @@
-import { useTranslation } from "../../context/useTranslation";
 import React from "react";
 import { Timer } from "lucide-react";
 import { PlayfulSwitch } from "../../components/PlayfulSwitch";
@@ -9,6 +8,8 @@ import {
   settingsButtonClass,
   settingsSelectClass,
 } from "../settings/SettingsRow";
+import { useLocale } from "../../context/useLocale";
+import type { TranslationKey } from "../../i18n";
 
 type LoginRateLimitCardProps = {
   loading: boolean;
@@ -28,13 +29,13 @@ type LoginRateLimitCardProps = {
   onReset: () => void | Promise<void>;
 };
 
-const getSaveStatusLabel = (
+const getSaveStatusKey = (
   saving: boolean,
   autoSaveQueued: boolean,
   dirty: boolean,
-) => {
-  if (saving || autoSaveQueued) return "Saving…";
-  return dirty ? "Unsaved" : "Saved";
+): TranslationKey => {
+  if (saving || autoSaveQueued) return "common.saving";
+  return dirty ? "admin.rateLimit.unsaved" : "admin.rateLimit.saved";
 };
 
 export const LoginRateLimitCard: React.FC<LoginRateLimitCardProps> = ({
@@ -54,81 +55,68 @@ export const LoginRateLimitCard: React.FC<LoginRateLimitCardProps> = ({
   onResetIdentifierChange,
   onReset,
 }) => {
-  const tr = useTranslation();
+  const { t } = useLocale();
   return (
-    <section className="mb-6">
+    <section className="mb-8">
       <SettingsSectionHeader
         icon={<Timer size={20} />}
-        tileClassName="border-black bg-amber-400 text-black dark:border-neutral-700 dark:bg-amber-400 dark:text-black"
-        title={tr("Login rate limiting")}
-        subtitle={tr("Throttle repeated login attempts")}
+        tileClassName="bg-amber-400"
+        title={t("admin.rateLimit.title")}
       >
-        <span className="text-xs font-bold text-slate-400 dark:text-neutral-500">
+        <span className="ui-field-label">
           {loading
-            ? tr("Loading…")
-            : tr(getSaveStatusLabel(saving, autoSaveQueued, dirty))}
+            ? t("admin.access.loading")
+            : t(getSaveStatusKey(saving, autoSaveQueued, dirty))}
         </span>
       </SettingsSectionHeader>
 
       <SettingsCard>
         <SettingsRow
-          title={tr("Rate limiting")}
-          description={
-            enabled
-              ? tr("Brute-force protection active")
-              : tr("Only disable in trusted environments")
-          }
+          title={t("admin.rateLimit.rowTitle")}
+          description={enabled ? undefined : t("admin.rateLimit.inactive")}
         >
           <PlayfulSwitch
             checked={enabled}
             onChange={onToggleEnabled}
-            ariaLabel={tr("Toggle login rate limiting")}
+            ariaLabel={t("admin.rateLimit.toggle")}
           />
         </SettingsRow>
 
-        <SettingsRow
-          title={tr("Attempts")}
-          description={tr("Max failed logins per window")}
-        >
+        <SettingsRow title={t("admin.rateLimit.attempts")}>
           <input
             type="number"
             min={1}
-            aria-label={tr("Max attempts")}
+            aria-label={t("admin.rateLimit.maxAttempts")}
             value={maxAttempts}
             onChange={(event) =>
               onMaxAttemptsChange(Number(event.target.value))
             }
-            className={`${settingsSelectClass} w-20`}
+            className={`${settingsSelectClass} w-20 tabular-nums`}
           />
-          <span className="text-xs font-bold text-slate-400 dark:text-neutral-500">
-            {tr("per")}
-          </span>
+          <span className="ui-field-label">{t("admin.rateLimit.per")}</span>
           <input
             type="number"
             min={1}
-            aria-label={tr("Window in minutes")}
+            aria-label={t("admin.rateLimit.windowMinutes")}
             value={windowMinutes}
             onChange={(event) =>
               onWindowMinutesChange(Number(event.target.value))
             }
-            className={`${settingsSelectClass} w-20`}
+            className={`${settingsSelectClass} w-20 tabular-nums`}
           />
-          <span className="text-xs font-bold text-slate-400 dark:text-neutral-500">
-            {tr("min")}
+          <span className="ui-field-label">
+            {t("admin.rateLimit.minutesShort")}
           </span>
         </SettingsRow>
 
-        <SettingsRow
-          title={tr("Reset lockout")}
-          description={tr("Clear the lockout for one account")}
-        >
+        <SettingsRow title={t("admin.rateLimit.resetLockout")}>
           <input
             list="admin-user-identifiers"
-            aria-label={tr("Account to unlock")}
+            aria-label={t("admin.rateLimit.accountToUnlock")}
             value={resetIdentifier}
             onChange={(event) => onResetIdentifierChange(event.target.value)}
             placeholder="user@example.com"
-            className={`${settingsSelectClass} w-48`}
+            className={`${settingsSelectClass} w-48 max-sm:flex-1`}
           />
           <datalist id="admin-user-identifiers">
             {userEmails.map((email) => (
@@ -140,7 +128,7 @@ export const LoginRateLimitCard: React.FC<LoginRateLimitCardProps> = ({
             disabled={resetLoading}
             className={settingsButtonClass}
           >
-            {resetLoading ? tr("Resetting…") : tr("Reset")}
+            {resetLoading ? t("admin.resetting") : t("admin.reset")}
           </button>
         </SettingsRow>
       </SettingsCard>

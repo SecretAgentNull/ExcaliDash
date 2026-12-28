@@ -18,12 +18,6 @@ export const parseTrustProxy = (): boolean | number => {
   return Number.isFinite(hops) && hops > 0 ? hops : false;
 };
 
-export const parseDrawingsCacheTtlMs = (): number => {
-  const parsed = Number(readRaw("DRAWINGS_CACHE_TTL_MS"));
-  if (!Number.isFinite(parsed) || parsed <= 0) return 5_000;
-  return parsed;
-};
-
 export const resolveUpdateCheckConfig = (): UpdateCheckConfig => {
   const outboundRaw = (readRaw("UPDATE_CHECK_OUTBOUND") ?? "true")
     .trim()

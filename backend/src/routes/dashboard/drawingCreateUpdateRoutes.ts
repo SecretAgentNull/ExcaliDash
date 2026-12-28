@@ -1,5 +1,5 @@
 import express from "express";
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID } from "crypto";
 import { Prisma } from "../../generated/client";
 import {
   canEditDrawing,
@@ -14,8 +14,42 @@ import {
   toPublicTrashCollectionId,
 } from "./trash";
 import type { DrawingRouteContext } from "./drawingRouteContext";
-import { applySceneUpdateTx, isVersionConflict } from "./sceneUpdate";
+import { broadcastCommittedScene } from "./sceneBroadcast";
+import {
+  applySceneUpdateTx,
+  carryBoardDefaultElementStyle,
+  countLiveElements,
+  isVersionConflict,
+} from "./sceneUpdate";
+import {
+  applySceneChanges,
+  diffElements,
+  matchesSceneCheck,
+  type SceneChanges,
+  type SceneCheck,
+} from "./sceneDelta";
 import { collectRetainedDrawingFileIds } from "../storage/retainedFiles";
+import {
+  prefersMinimalReturn,
+  rawJsonArray,
+  rawJsonObject,
+  sendJsonWithRawFields,
+} from "../../utils/rawJson";
+
+// Columns returned to clients that send `Prefer: return=minimal`.
+const MINIMAL_RESULT_SELECT = {
+  id: true,
+  name: true,
+  version: true,
+  userId: true,
+  collectionId: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
+type SceneUpdate = Awaited<ReturnType<typeof applySceneUpdateTx>>;
+
+const sceneDeltaMismatch = new Error("DELTA_MISMATCH");
 
 export const registerDrawingCreateUpdateRoutes = (
   app: express.Express,
@@ -29,15 +63,15 @@ export const registerDrawingCreateUpdateRoutes = (
     validateImportedDrawing,
     drawingCreateSchema,
     drawingUpdateSchema,
+    drawingSceneDeltaSchema,
     respondWithValidationErrors,
     ensureTrashCollection,
-    invalidateDrawingsCache,
     config,
     internDrawingFiles,
     parseJsonField,
     getRequestPrincipal,
     respondWithAuthErrorIfPresent,
-    io,
+    revalidateDrawingAccess,
   } = context;
 
   // Compensate only failed creation under this request's unpublished UUID.
@@ -79,6 +113,61 @@ export const registerDrawingCreateUpdateRoutes = (
     });
     return new Set(rows.map((row) => row.fileId));
   };
+
+  const internIncomingFiles = async (
+    files: Record<string, unknown>,
+    ownerUserId: string,
+    drawingId: string,
+  ): Promise<{ files: Record<string, unknown>; requiredFileIds: string[] }> => {
+    const knownFileIds = await listDrawingFileIds(drawingId);
+    const processed = await internDrawingFiles(files, ownerUserId, drawingId);
+    const dataUrlOf = (file: unknown) =>
+      (file as { dataURL?: unknown } | null | undefined)?.dataURL;
+    const requiredFileIds = Object.keys(processed).filter((fileId) => {
+      const processedUrl = dataUrlOf(processed[fileId]);
+      const originalUrl = dataUrlOf(files[fileId]);
+      return (
+        knownFileIds.has(fileId) ||
+        processedUrl === `/api/files/${drawingId}/${fileId}` ||
+        (typeof originalUrl === "string" &&
+          originalUrl.startsWith("data:") &&
+          typeof processedUrl === "string" &&
+          processedUrl !== originalUrl)
+      );
+    });
+    return { files: processed, requiredFileIds };
+  };
+
+  const respondWithVersionConflict = (
+    res: express.Response,
+    currentVersion: number | null,
+    code = "VERSION_CONFLICT",
+  ) =>
+    res.status(409).json({
+      error: "Conflict",
+      code,
+      message: "Drawing has changed since this editor state was loaded.",
+      currentVersion,
+    });
+
+  const readCurrentVersion = async (id: string): Promise<number | null> =>
+    (
+      await prisma.drawing.findFirst({
+        where: { id },
+        select: { version: true },
+      })
+    )?.version ?? null;
+
+  const setSceneEtag = (
+    res: express.Response,
+    { id, version, updatedAt }: SceneUpdate["drawing"],
+  ) => {
+    res.setHeader(
+      "ETag",
+      `W/"drawing-${id}-${version}-${updatedAt.getTime()}"`,
+    );
+  };
+
   app.post(
     "/drawings",
     requireAuth,
@@ -124,8 +213,10 @@ export const registerDrawingCreateUpdateRoutes = (
         if (!collection)
           return res.status(404).json({ error: "Collection not found" });
 
-        // If the collection belongs to someone else, check the user has editor access
         if (collection.userId !== req.user.id) {
+          if (isTrashCollectionId(collection.id, collection.userId)) {
+            return res.status(404).json({ error: "Collection not found" });
+          }
           const share = await prisma.collectionShare.findFirst({
             where: {
               collectionId: targetCollectionId,
@@ -142,7 +233,7 @@ export const registerDrawingCreateUpdateRoutes = (
         await ensureTrashCollection(prisma, req.user.id);
       }
 
-      const newDrawingId = uuidv4();
+      const newDrawingId = randomUUID();
       const originalFiles = payload.files ?? {};
       const knownFileIdsBefore = await listDrawingFileIds(newDrawingId);
       const processedFiles = await internDrawingFiles(
@@ -180,18 +271,23 @@ export const registerDrawingCreateUpdateRoutes = (
         );
         throw error;
       }
-      invalidateDrawingsCache();
 
-      return res.json({
-        ...newDrawing,
-        collectionId: toPublicTrashCollectionId(
-          newDrawing.collectionId,
-          req.user.id,
-        ),
-        elements: parseJsonField(newDrawing.elements, []),
-        appState: parseJsonField(newDrawing.appState, {}),
-        files: parseJsonField(newDrawing.files, {}),
-      });
+      const { elements, appState, files, ...meta } = newDrawing;
+      return sendJsonWithRawFields(
+        res,
+        {
+          ...meta,
+          collectionId: toPublicTrashCollectionId(
+            newDrawing.collectionId,
+            req.user.id,
+          ),
+        },
+        {
+          elements: rawJsonArray(elements),
+          appState: rawJsonObject(appState),
+          files: rawJsonObject(files),
+        },
+      );
     }),
   );
 
@@ -217,6 +313,7 @@ export const registerDrawingCreateUpdateRoutes = (
 
       const existingDrawing = await prisma.drawing.findUnique({
         where: { id },
+        select: { userId: true, version: true },
       });
       if (!existingDrawing)
         return res.status(404).json({ error: "Drawing not found" });
@@ -240,6 +337,7 @@ export const registerDrawingCreateUpdateRoutes = (
         preview?: string | null;
         files?: Record<string, unknown>;
         version?: number;
+        expectedVersion?: number;
       };
 
       const ownerUserId = existingDrawing.userId;
@@ -256,12 +354,7 @@ export const registerDrawingCreateUpdateRoutes = (
         payload.version !== undefined &&
         payload.version !== existingDrawing.version
       ) {
-        return res.status(409).json({
-          error: "Conflict",
-          code: "VERSION_CONFLICT",
-          message: "Drawing has changed since this editor state was loaded.",
-          currentVersion: existingDrawing.version,
-        });
+        return respondWithVersionConflict(res, existingDrawing.version);
       }
       // `version` is owned by applySceneUpdateTx for scene updates; do not set
       // it here.
@@ -274,31 +367,14 @@ export const registerDrawingCreateUpdateRoutes = (
         data.appState = JSON.stringify(payload.appState);
       let processedFilesForUpdate: Record<string, unknown> | undefined;
       let requiredFileIdsForUpdate: string[] | undefined;
-      let knownFileIdsBeforeUpdate: Set<string> | null = null;
       if (payload.files !== undefined) {
-        knownFileIdsBeforeUpdate = await listDrawingFileIds(id);
-        processedFilesForUpdate = await internDrawingFiles(
+        const interned = await internIncomingFiles(
           payload.files,
           ownerUserId,
           id,
         );
-        requiredFileIdsForUpdate = Object.entries(processedFilesForUpdate)
-          .filter(([fileId, file]) => {
-            const processedUrl = (file as { dataURL?: unknown } | null)
-              ?.dataURL;
-            const originalUrl = (
-              payload.files?.[fileId] as { dataURL?: unknown } | null
-            )?.dataURL;
-            return (
-              knownFileIdsBeforeUpdate!.has(fileId) ||
-              processedUrl === `/api/files/${id}/${fileId}` ||
-              (typeof originalUrl === "string" &&
-                originalUrl.startsWith("data:") &&
-                typeof processedUrl === "string" &&
-                processedUrl !== originalUrl)
-            );
-          })
-          .map(([fileId]) => fileId);
+        processedFilesForUpdate = interned.files;
+        requiredFileIdsForUpdate = interned.requiredFileIds;
         // Note: data.files is not assigned here. The union merge with the
         // authoritative current state happens inside the transaction so a
         // concurrent client's files are never whole-replaced away.
@@ -337,9 +413,18 @@ export const registerDrawingCreateUpdateRoutes = (
                 granteeUserId: actingUserId,
                 role: "edit",
               },
-              select: { id: true },
+              select: {
+                id: true,
+                collection: { select: { id: true, userId: true } },
+              },
             });
-            if (!editableShare) {
+            if (
+              !editableShare ||
+              isTrashCollectionId(
+                editableShare.collection.id,
+                editableShare.collection.userId,
+              )
+            ) {
               return res.status(404).json({ error: "Collection not found" });
             }
           }
@@ -350,34 +435,73 @@ export const registerDrawingCreateUpdateRoutes = (
         }
       }
 
-      let updatedDrawing: typeof existingDrawing | null = null;
+      const minimal = prefersMinimalReturn(req);
+      const snapshotMinIntervalMs = config.snapshotMinIntervalMs ?? 0;
+      let updatedDrawing: SceneUpdate["drawing"] | null = null;
+      let sceneUpdate: SceneUpdate | undefined;
 
       try {
         if (isSceneUpdate) {
-          const result = await applySceneUpdateTx({
+          sceneUpdate = await applySceneUpdateTx({
             prisma,
             drawingId: id,
             parseJsonField,
             versionGuard:
               payload.version !== undefined ? payload.version : "optimistic",
             maxRetries: payload.version === undefined ? 2 : 0,
-            mutate: () => ({
-              data,
+            mutate: (current) => ({
+              data:
+                typeof data.appState === "string"
+                  ? {
+                      ...data,
+                      appState: carryBoardDefaultElementStyle(
+                        current.appState,
+                        data.appState,
+                      ),
+                    }
+                  : data,
               incomingFiles: processedFilesForUpdate,
               requiredFileIds: requiredFileIdsForUpdate,
+              liveCount:
+                payload.elements !== undefined
+                  ? countLiveElements(payload.elements)
+                  : undefined,
             }),
+            resultSelect: minimal ? MINIMAL_RESULT_SELECT : undefined,
+            skipUnchangedSnapshot: true,
+            snapshotCoalescing:
+              snapshotMinIntervalMs > 0
+                ? { minIntervalMs: snapshotMinIntervalMs }
+                : undefined,
           });
-          updatedDrawing = result.drawing;
+          updatedDrawing = sceneUpdate.drawing;
         } else {
+          const expectedVersion =
+            payload.preview === undefined ? undefined : payload.expectedVersion;
           const updateResult = await prisma.drawing.updateMany({
-            where: { id },
+            where: { id, version: expectedVersion },
             data,
           });
           if (updateResult.count === 0) {
+            if (expectedVersion !== undefined) {
+              const current = await prisma.drawing.findUnique({
+                where: { id },
+                select: { id: true, version: true, updatedAt: true },
+              });
+              if (current) return res.json({ ...current, skipped: true });
+            }
             return res.status(404).json({ error: "Drawing not found" });
+          }
+          if (payload.collectionId !== undefined) {
+            try {
+              await revalidateDrawingAccess?.(id);
+            } catch (err) {
+              console.error("Failed to revalidate live drawing access:", err);
+            }
           }
           updatedDrawing = await prisma.drawing.findFirst({
             where: { id },
+            ...(minimal ? { select: MINIMAL_RESULT_SELECT } : {}),
           });
         }
       } catch (error) {
@@ -385,53 +509,178 @@ export const registerDrawingCreateUpdateRoutes = (
         // a concurrent valid save may have checked these rows without having
         // committed its scene yet. Guarded trim reclaims unused rows and their
         // exact S3 generations after owning the drawing's version update.
-        if (isVersionConflict(error)) {
-          const latestDrawing = await prisma.drawing.findFirst({
-            where: { id },
-            select: { version: true },
-          });
-          if (isSceneUpdate) {
-            return res.status(409).json({
-              error: "Conflict",
-              code: "VERSION_CONFLICT",
-              message:
-                "Drawing has changed since this editor state was loaded.",
-              currentVersion: latestDrawing?.version ?? null,
-            });
-          }
+        if (isSceneUpdate && isVersionConflict(error)) {
+          return respondWithVersionConflict(res, await readCurrentVersion(id));
         }
         throw error;
       }
       if (!updatedDrawing) {
         return res.status(404).json({ error: "Drawing not found" });
       }
-      invalidateDrawingsCache();
 
-      const savedElements = parseJsonField(updatedDrawing.elements, []);
-      const savedFiles = parseJsonField(updatedDrawing.files, {});
-      if (isSceneUpdate) {
-        // A peer can join after the realtime delta but before this autosave.
-        // Deliver the committed scene so that edit is eventually received.
-        io?.to(`drawing_${id}`).emit("element-update", {
-          drawingId: id,
-          persisted: true,
-          elements: savedElements,
-          files: savedFiles,
-          elementOrder: savedElements
-            .map((element: { id?: unknown } | null) => element?.id)
-            .filter((elementId: unknown) => typeof elementId === "string"),
+      if (sceneUpdate) {
+        await broadcastCommittedScene(
+          context,
+          req,
+          principal,
+          sceneUpdate,
+          (previousElements) =>
+            Array.isArray(payload.elements)
+              ? diffElements(previousElements, payload.elements)
+              : null,
+        );
+      }
+
+      // Cheap validator so Express does not hash a multi-MB body.
+      setSceneEtag(res, updatedDrawing);
+      const collectionId = toPublicTrashCollectionId(
+        updatedDrawing.collectionId ?? null,
+        ownerUserId,
+      );
+      if (minimal) {
+        return res.json({
+          ...updatedDrawing,
+          collectionId,
+          accessLevel: access,
+        });
+      }
+      const { elements, appState, files, ...meta } = updatedDrawing;
+      return sendJsonWithRawFields(
+        res,
+        { ...meta, collectionId, accessLevel: access },
+        {
+          elements: rawJsonArray(elements),
+          appState: rawJsonObject(appState),
+          files: rawJsonObject(files),
+        },
+      );
+    }),
+  );
+
+  app.patch(
+    "/drawings/:id/scene",
+    optionalAuth,
+    asyncHandler(async (req, res) => {
+      const principal = await getRequestPrincipal(req);
+      const { id } = req.params;
+      const access = await getDrawingAccess({
+        prisma,
+        principal,
+        drawingId: id,
+      });
+      if (!canEditDrawing(access)) {
+        if (respondWithAuthErrorIfPresent(req, res)) return;
+        return res.status(404).json({
+          error: "Drawing not found",
+          message: "Drawing does not exist",
         });
       }
 
+      const parsed = drawingSceneDeltaSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return respondWithValidationErrors(res, parsed.error.issues);
+      }
+      const payload = parsed.data as SceneChanges & {
+        baseVersion: number;
+        appState?: Record<string, unknown>;
+        files?: Record<string, unknown>;
+        check?: SceneCheck;
+      };
+
+      const existing = await prisma.drawing.findUnique({
+        where: { id },
+        select: { userId: true, version: true },
+      });
+      if (!existing) {
+        return res.status(404).json({ error: "Drawing not found" });
+      }
+      if (existing.version !== payload.baseVersion) {
+        return respondWithVersionConflict(res, existing.version);
+      }
+
+      const interned = payload.files
+        ? await internIncomingFiles(payload.files, existing.userId, id)
+        : undefined;
+      const changesElements =
+        payload.upserts.length > 0 ||
+        payload.removedIds.length > 0 ||
+        Boolean(payload.moves?.length);
+      const snapshotMinIntervalMs = config.snapshotMinIntervalMs ?? 0;
+
+      let sceneUpdate: SceneUpdate;
+      try {
+        sceneUpdate = await applySceneUpdateTx({
+          prisma,
+          drawingId: id,
+          parseJsonField,
+          versionGuard: payload.baseVersion,
+          mutate: (current) => {
+            const data: Prisma.DrawingUpdateInput = {};
+            if (payload.appState !== undefined) {
+              data.appState = carryBoardDefaultElementStyle(
+                current.appState,
+                JSON.stringify(payload.appState),
+              );
+            }
+            const mutation = {
+              data,
+              incomingFiles: interned?.files,
+              requiredFileIds: interned?.requiredFileIds,
+            };
+            if (!changesElements) return mutation;
+            const base = parseJsonField<unknown>(current.elements, null);
+            const elements = Array.isArray(base)
+              ? applySceneChanges(base, payload)
+              : null;
+            if (!elements || !matchesSceneCheck(elements, payload.check)) {
+              throw sceneDeltaMismatch;
+            }
+            data.elements = JSON.stringify(elements);
+            return {
+              ...mutation,
+              liveCount: countLiveElements(elements),
+              previousLiveCount: countLiveElements(base),
+            };
+          },
+          resultSelect: MINIMAL_RESULT_SELECT,
+          skipUnchangedSnapshot: true,
+          snapshotCoalescing:
+            snapshotMinIntervalMs > 0
+              ? { minIntervalMs: snapshotMinIntervalMs }
+              : undefined,
+        });
+      } catch (error) {
+        if (error === sceneDeltaMismatch) {
+          return respondWithVersionConflict(
+            res,
+            await readCurrentVersion(id),
+            "DELTA_MISMATCH",
+          );
+        }
+        if (isVersionConflict(error)) {
+          return respondWithVersionConflict(res, await readCurrentVersion(id));
+        }
+        throw error;
+      }
+      await broadcastCommittedScene(
+        context,
+        req,
+        principal,
+        sceneUpdate,
+        () => ({
+          upserts: payload.upserts,
+          removedIds: payload.removedIds,
+          ...(payload.moves?.length ? { moves: payload.moves } : {}),
+        }),
+      );
+
+      setSceneEtag(res, sceneUpdate.drawing);
       return res.json({
-        ...updatedDrawing,
+        ...sceneUpdate.drawing,
         collectionId: toPublicTrashCollectionId(
-          updatedDrawing.collectionId,
-          ownerUserId,
+          sceneUpdate.drawing.collectionId ?? null,
+          existing.userId,
         ),
-        elements: savedElements,
-        appState: parseJsonField(updatedDrawing.appState, {}),
-        files: savedFiles,
         accessLevel: access,
       });
     }),

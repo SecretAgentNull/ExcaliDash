@@ -47,8 +47,8 @@ let dom: JSDOM;
 let container: HTMLElement;
 let root: ReturnType<typeof createRoot>;
 let settings: any;
+let i18n: Record<string, any>;
 let useLoginRateLimitSettings: any;
-let localization: { useTranslation: () => (...args: any[]) => string };
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -59,23 +59,26 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.getElementById("root")!;
   root = createRoot(container);
-  const { translateUI } = loadFrontendModule("locales/index.ts", {
-    "./ru": loadFrontendModule("locales/ru.ts", {}),
-  });
-  const translateEnglish = translateUI.bind(null, "en");
-  localization = { useTranslation: () => translateEnglish };
   api.get.mockResolvedValue({ data: { config, users: [] } });
   api.put.mockImplementation(async (_url, payload) => ({
     data: { config: payload },
   }));
   api.post.mockResolvedValue({ data: { ok: true } });
+  const { en } = loadFrontendModule("i18n/locales/en.ts", {});
+  i18n = loadFrontendModule("i18n/index.ts", {
+    "./locales/en": { en },
+    "./registry": {
+      LOCALES: { en: {} },
+      getLocaleResources: () => ({ messages: en }),
+    },
+  });
   ({ useLoginRateLimitSettings } = loadFrontendModule(
     "pages/admin/useLoginRateLimitSettings.ts",
     {
       "react-router-dom": router,
       sonner: { toast },
       "../../api": { api, isAxiosError: () => false },
-      "../../context/useTranslation": localization,
+      "../../i18n": i18n,
     },
   ));
 });
@@ -110,14 +113,18 @@ const renderAdmin = async (
   const loadAccessControl = vi.fn();
   const loadCollections = vi.fn();
   const { Admin } = loadFrontendModule("pages/Admin.tsx", {
-    "../context/useTranslation": localization,
     "react-router-dom": router,
     "../components/Layout": { Layout },
     "../context/AuthContext": {
       useAuth: () => ({ authEnabled, user: { id: "admin", role } }),
     },
     "../api": { api },
+    "../i18n": i18n,
+    "../context/useLocale": {
+      useLocale: () => ({ t: i18n.translateCurrent }),
+    },
     sonner: { Toaster: Empty },
+    "../components/AppToaster": { AppToaster: Empty },
     "../utils/passwordPolicy": { getPasswordPolicy: () => ({}) },
     "../utils/getApiErrorMessage": { getApiErrorMessage: () => "error" },
     "./admin/AccessControlCard": { AccessControlCard: Empty },

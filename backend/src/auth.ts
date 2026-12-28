@@ -5,11 +5,6 @@ import ms, { type StringValue } from "ms";
 import { Prisma, PrismaClient } from "./generated/client";
 import { config, authModeEnablesAuth } from "./config";
 import {
-  requireAuth as defaultRequireAuth,
-  optionalAuth as defaultOptionalAuth,
-  authModeService as defaultAuthModeService,
-} from "./middleware/auth";
-import {
   getCsrfTokenHeader,
   getOriginFromReferer,
   sanitizeText,
@@ -21,7 +16,6 @@ import { createMailerFromConfig } from "./mail/resendMailer";
 import { registerAdminRoutes } from "./auth/adminRoutes";
 import { registerCoreRoutes } from "./auth/coreRoutes";
 import { registerOidcRoutes } from "./auth/oidcRoutes";
-import { prisma as defaultPrisma } from "./db/prisma";
 import {
   BOOTSTRAP_USER_ID,
   DEFAULT_SYSTEM_CONFIG_ID,
@@ -31,6 +25,7 @@ import { getCsrfValidationClientIds } from "./security/csrfClient";
 import {
   clearAuthCookies,
   readCookie,
+  ACCESS_TOKEN_COOKIE_NAME,
   REFRESH_TOKEN_COOKIE_NAME,
   setAccessTokenCookie,
   setAuthCookies,
@@ -102,8 +97,11 @@ type CreateAuthRouterDeps = {
   requireAuth: express.RequestHandler;
   optionalAuth: express.RequestHandler;
   authModeService: AuthModeService;
+  disconnectRevokedApiKey?: (apiKeyId: string) => void;
 };
-const createAuthRouter = (deps: CreateAuthRouterDeps): express.Router => {
+export const createAuthRouter = (
+  deps: CreateAuthRouterDeps,
+): express.Router => {
   const { prisma, requireAuth, optionalAuth, authModeService } = deps;
   const router = express.Router();
   const ensureSystemConfig = authModeService.ensureSystemConfig;
@@ -445,8 +443,36 @@ const createAuthRouter = (deps: CreateAuthRouterDeps): express.Router => {
   };
   const getRefreshTokenExpiresAt = (): Date =>
     resolveExpiresAt(config.jwtRefreshExpiresIn, 7 * 24 * 60 * 60 * 1000);
+  const readSessionToken = (req: Request) => {
+    for (const name of [REFRESH_TOKEN_COOKIE_NAME, ACCESS_TOKEN_COOKIE_NAME]) {
+      const token = readCookie(req, name);
+      if (!token) continue;
+      try {
+        const decoded = jwt.verify(token, config.jwtSecret);
+        if (isJwtPayload(decoded)) return decoded;
+      } catch {}
+    }
+    return null;
+  };
+  const endSession = async (
+    req: Request,
+    res: Response,
+  ): Promise<{ oidc: boolean }> => {
+    const session = readSessionToken(req);
+    const userId = req.user?.id ?? session?.userId;
+    clearAuthCookies(req, res);
+    if (config.enableRefreshTokenRotation && userId) {
+      await prisma.refreshToken.updateMany({
+        where: { userId, revoked: false },
+        data: { revoked: true },
+      });
+    }
+    return { oidc: session?.authProvider === "oidc" };
+  };
   registerOidcRoutes({
     router,
+    requireCsrf,
+    endSession,
     prisma,
     ensureAuthEnabled,
     ensureSystemConfig,
@@ -479,7 +505,7 @@ const createAuthRouter = (deps: CreateAuthRouterDeps): express.Router => {
     clearAuthEnabledCache: authModeService.clearAuthEnabledCache,
     setAuthCookies,
     setAccessTokenCookie,
-    clearAuthCookies,
+    endSession,
     readRefreshTokenFromRequest: (req) =>
       readCookie(req, REFRESH_TOKEN_COOKIE_NAME),
   });
@@ -506,6 +532,7 @@ const createAuthRouter = (deps: CreateAuthRouterDeps): express.Router => {
     requireCsrf,
   });
   registerAccountRoutes({
+    disconnectRevokedApiKey: deps.disconnectRevokedApiKey,
     mailer,
     router,
     prisma,
@@ -522,10 +549,3 @@ const createAuthRouter = (deps: CreateAuthRouterDeps): express.Router => {
   });
   return router;
 };
-const authRouter = createAuthRouter({
-  prisma: defaultPrisma,
-  requireAuth: defaultRequireAuth,
-  optionalAuth: defaultOptionalAuth,
-  authModeService: defaultAuthModeService,
-});
-export default authRouter;

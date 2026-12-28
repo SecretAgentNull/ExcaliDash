@@ -1,4 +1,3 @@
-import { useTranslation } from "../context/useTranslation";
 import React, { useState, useEffect } from "react";
 import { Layout } from "../components/Layout";
 import { Link, useNavigate } from "react-router-dom";
@@ -6,10 +5,11 @@ import { useAuth } from "../context/AuthContext";
 import * as api from "../api";
 import type { Collection } from "../types";
 import { Save } from "lucide-react";
-import { displayFontFamily } from "../utils/displayFont";
 import { PasswordCard } from "./profile/PasswordCard";
 import { getApiErrorMessage } from "../utils/getApiErrorMessage";
+import { PasswordInput } from "../components/PasswordInput";
 import { UserAvatar } from "../components/UserAvatar";
+import { useLocale } from "../context/useLocale";
 import {
   SettingsCard,
   settingsButtonClass,
@@ -18,8 +18,6 @@ import {
 } from "./settings/SettingsRow";
 
 export const Profile: React.FC = () => {
-  const tr = useTranslation();
-
   const {
     user: authUser,
     logout,
@@ -28,6 +26,7 @@ export const Profile: React.FC = () => {
     updateUser,
   } = useAuth();
   const navigate = useNavigate();
+  const { t } = useLocale();
   const mustResetPassword = Boolean(authUser?.mustResetPassword);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [loading, setLoading] = useState(false);
@@ -82,11 +81,11 @@ export const Profile: React.FC = () => {
 
   const handleUpdateName = async () => {
     if (mustResetPassword) {
-      setError(tr("You must reset your password before updating your profile"));
+      setError(t("profile.errors.resetBeforeProfile"));
       return;
     }
     if (!name.trim()) {
-      setError(tr("Name cannot be empty"));
+      setError(t("profile.errors.nameEmpty"));
       return;
     }
 
@@ -104,12 +103,12 @@ export const Profile: React.FC = () => {
           updatedAt: string;
         };
       }>("/auth/profile", { name: name.trim() });
-      setSuccess(tr("Name updated successfully"));
+      setSuccess(t("profile.nameUpdated"));
       if (response.data?.user) {
         updateUser(response.data.user);
       }
     } catch (err: unknown) {
-      setError(getApiErrorMessage(err, tr("Failed to update name")));
+      setError(getApiErrorMessage(err, t("profile.errors.updateName")));
     } finally {
       setLoading(false);
     }
@@ -117,15 +116,15 @@ export const Profile: React.FC = () => {
 
   const handleUpdateEmail = async () => {
     if (mustResetPassword) {
-      setError(tr("You must reset your password before changing your email"));
+      setError(t("profile.errors.resetBeforeEmail"));
       return;
     }
     if (!email.trim()) {
-      setError(tr("Email cannot be empty"));
+      setError(t("profile.errors.emailEmpty"));
       return;
     }
     if (!emailCurrentPassword) {
-      setError(tr("Current password is required to change email"));
+      setError(t("profile.errors.currentPasswordRequired"));
       return;
     }
 
@@ -149,11 +148,11 @@ export const Profile: React.FC = () => {
 
       updateUser(response.data.user);
 
-      setSuccess(tr("Email updated successfully"));
+      setSuccess(t("profile.emailUpdated"));
       setShowEmailForm(false);
       setEmailCurrentPassword("");
     } catch (err: unknown) {
-      setError(getApiErrorMessage(err, tr("Failed to update email")));
+      setError(getApiErrorMessage(err, t("profile.errors.updateEmail")));
     } finally {
       setEmailLoading(false);
     }
@@ -169,45 +168,26 @@ export const Profile: React.FC = () => {
       onDeleteCollection={handleDeleteCollection}
     >
       <div className="mx-auto w-full max-w-3xl">
-        <h1
-          className="text-3xl sm:text-5xl mb-6 sm:mb-8 text-slate-900 dark:text-white pl-1"
-          style={{ fontFamily: displayFontFamily }}
-        >
-          {tr("Profile")}{" "}
-        </h1>
+        <h1 className="ui-page-title">{t("sidebar.profile")}</h1>
 
-        {success && (
-          <div className="mb-4 p-3.5 bg-green-50 dark:bg-green-900/20 border-2 border-green-200 dark:border-green-800 rounded-xl">
-            <p className="text-green-800 dark:text-green-200 font-medium">
-              {success}
-            </p>
-          </div>
-        )}
-        {error && (
-          <div className="mb-4 p-3.5 bg-red-50 dark:bg-red-900/20 border-2 border-red-200 dark:border-red-800 rounded-xl">
-            <p className="text-red-800 dark:text-red-200 font-medium">
-              {tr(error)}
-            </p>
-          </div>
-        )}
+        {success && <div className="ui-alert-success mb-6">{success}</div>}
+        {error && <div className="ui-alert-error mb-6">{error}</div>}
 
-        <div className="space-y-6">
+        <div className="space-y-8">
           {authEnabled === false && (
             <SettingsCard>
               <section className="space-y-4 px-5 py-6 sm:px-6">
                 <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-                  {tr("Single-user mode")}
+                  {t("profile.singleUser.title")}
                 </h2>
                 <p className="text-sm leading-relaxed text-slate-600 dark:text-neutral-300">
-                  {tr(
-                    "Authentication is disabled for this workspace. Enable sign-in in Settings to create an account and manage your name, email, and password.",
-                  )}
+                  {t("profile.singleUser.description")}
                 </p>
                 <Link
                   to="/settings"
                   className={`${settingsPrimaryButtonClass} inline-flex`}
                 >
-                  {tr("Open settings")}
+                  {t("profile.singleUser.openSettings")}
                 </Link>
               </section>
             </SettingsCard>
@@ -216,32 +196,28 @@ export const Profile: React.FC = () => {
           {authEnabled ? (
             <section>
               {mustResetPassword && (
-                <div className="mb-3 p-3.5 bg-amber-50 dark:bg-amber-900/20 border-2 border-amber-200 dark:border-amber-800 rounded-xl">
-                  <p className="text-amber-900 dark:text-amber-200 font-bold">
-                    {tr("Password reset required")}{" "}
-                  </p>
-                  <p className="text-xs text-amber-800 dark:text-amber-200/80 font-medium mt-0.5">
-                    {tr(
-                      "Change your password below before using ExcaliDash.",
-                    )}{" "}
+                <div className="ui-alert-warning mb-6">
+                  <p className="font-bold">{t("profile.resetRequired")}</p>
+                  <p className="mt-0.5 text-xs">
+                    {t("profile.resetRequiredHint")}
                   </p>
                 </div>
               )}
 
               <SettingsCard>
                 {authUser && (
-                  <div className="relative overflow-hidden bg-indigo-50/70 px-5 py-5 dark:bg-indigo-950/20 sm:px-6">
-                    <div className="relative flex flex-wrap items-center gap-5">
+                  <div className="bg-indigo-50 px-4 py-5 dark:bg-indigo-500/10 sm:px-5">
+                    <div className="flex flex-wrap items-center gap-5">
                       <UserAvatar name={authUser.name} size="lg" />
                       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                         <input
                           id="name"
-                          aria-label={tr("Display name")}
+                          aria-label={t("profile.displayName")}
                           type="text"
                           value={name}
                           onChange={(e) => setName(e.target.value)}
                           className={`${settingsSelectClass} min-w-40 flex-1`}
-                          placeholder={tr("Your name")}
+                          placeholder={t("auth.yourName")}
                         />
                         <button
                           onClick={handleUpdateName}
@@ -254,7 +230,7 @@ export const Profile: React.FC = () => {
                           className={settingsPrimaryButtonClass}
                         >
                           <Save size={14} />
-                          {tr("Save")}{" "}
+                          {t("common.save")}
                         </button>
                       </div>
                     </div>
@@ -262,9 +238,9 @@ export const Profile: React.FC = () => {
                 )}
                 <div className="px-4 py-3.5 sm:px-5">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                    <div className="min-w-0 flex-1 basis-40">
+                    <div className="min-w-0 flex-1 basis-32">
                       <h3 className="text-sm font-bold text-slate-900 dark:text-white sm:text-base">
-                        {tr("Email")}{" "}
+                        {t("profile.email")}
                       </h3>
                       <p className="mt-0.5 truncate text-xs font-medium text-slate-500 dark:text-neutral-400">
                         {email}
@@ -281,7 +257,7 @@ export const Profile: React.FC = () => {
                         disabled={mustResetPassword}
                         className={`${settingsButtonClass} ml-auto`}
                       >
-                        {tr("Change")}{" "}
+                        {t("profile.change")}
                       </button>
                     )}
                   </div>
@@ -291,9 +267,9 @@ export const Profile: React.FC = () => {
                       <div>
                         <label
                           htmlFor="email"
-                          className="mb-1 block text-xs font-semibold text-slate-500 dark:text-neutral-400"
+                          className="ui-field-label mb-1 block"
                         >
-                          {tr("New email")}{" "}
+                          {t("profile.newEmail")}
                         </label>
                         <input
                           id="email"
@@ -306,34 +282,21 @@ export const Profile: React.FC = () => {
                       <div>
                         <label
                           htmlFor="emailCurrentPassword"
-                          className="mb-1 block text-xs font-semibold text-slate-500 dark:text-neutral-400"
+                          className="ui-field-label mb-1 block"
                         >
-                          {tr("Current password")}{" "}
+                          {t("password.currentPassword")}
                         </label>
-                        <input
+                        <PasswordInput
                           id="emailCurrentPassword"
-                          type="password"
                           value={emailCurrentPassword}
                           onChange={(e) =>
                             setEmailCurrentPassword(e.target.value)
                           }
                           className={`${settingsSelectClass} w-full`}
-                          placeholder={tr("Enter current password")}
+                          placeholder={t("password.enterCurrent")}
                         />
                       </div>
-                      <div className="flex gap-2">
-                        <button
-                          onClick={handleUpdateEmail}
-                          disabled={
-                            emailLoading ||
-                            !email.trim() ||
-                            !emailCurrentPassword ||
-                            email.trim() === authUser?.email
-                          }
-                          className={settingsPrimaryButtonClass}
-                        >
-                          {emailLoading ? tr("Saving…") : tr("Save email")}
-                        </button>
+                      <div className="flex justify-end gap-2 pt-1">
                         <button
                           onClick={() => {
                             setShowEmailForm(false);
@@ -344,7 +307,21 @@ export const Profile: React.FC = () => {
                           disabled={emailLoading}
                           className={settingsButtonClass}
                         >
-                          {tr("Cancel")}{" "}
+                          {t("common.cancel")}
+                        </button>
+                        <button
+                          onClick={handleUpdateEmail}
+                          disabled={
+                            emailLoading ||
+                            !email.trim() ||
+                            !emailCurrentPassword ||
+                            email.trim() === authUser?.email
+                          }
+                          className={settingsPrimaryButtonClass}
+                        >
+                          {emailLoading
+                            ? t("common.saving")
+                            : t("profile.saveEmail")}
                         </button>
                       </div>
                     </div>

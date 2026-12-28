@@ -10,12 +10,13 @@ import multer from "multer";
 import { z } from "zod";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID } from "crypto";
 import { PrismaClient, Prisma } from "./generated/client";
 import {
   sanitizeDrawingData,
   validateImportedDrawing,
   sanitizeText,
+  stripControlCharacters,
   sanitizeSvg,
   elementSchema,
   appStateSchema,
@@ -25,7 +26,7 @@ import {
 import { config } from "./config";
 import { authModeService, requireAuth, optionalAuth } from "./middleware/auth";
 import { errorHandler, asyncHandler } from "./middleware/errorHandler";
-import authRouter from "./auth";
+import { createAuthRouter } from "./auth";
 import { logAuditEvent } from "./utils/audit";
 import { registerDashboardRoutes } from "./routes/dashboard";
 import { registerImportExportRoutes } from "./routes/importExport";
@@ -37,7 +38,6 @@ import {
   reclaimSqliteFreeSpace,
   waitForSqliteMaintenance,
 } from "./db/sqliteMaintenance";
-import { createDrawingsCacheStore } from "./server/drawingsCache";
 import { registerCsrfProtection } from "./server/csrf";
 import { registerSocketHandlers } from "./server/socket";
 import {
@@ -119,7 +119,7 @@ const MAX_IMPORT_ARCHIVE_ENTRIES = 6000;
 const MAX_IMPORT_COLLECTIONS = 1000;
 const MAX_IMPORT_DRAWINGS = 5000;
 const MAX_IMPORT_MANIFEST_BYTES = 2 * 1024 * 1024;
-const MAX_IMPORT_TOTAL_EXTRACTED_BYTES = 120 * 1024 * 1024;
+const MAX_IMPORT_TOTAL_EXTRACTED_BYTES = config.importMaxTotalBytes;
 const MAX_IMPORT_DRAWING_BYTES = Math.min(
   config.uploadMaxBytes,
   MAX_IMPORT_TOTAL_EXTRACTED_BYTES,
@@ -174,6 +174,11 @@ const io = new Server(httpServer, {
     credentials: true,
   },
   maxHttpBufferSize: BODY_LIMIT_BYTES,
+  perMessageDeflate: {
+    threshold: 1024,
+    serverMaxWindowBits: 12,
+    zlibDeflateOptions: { memLevel: 5 },
+  },
 });
 const parseJsonField = <T>(
   rawValue: string | null | undefined,
@@ -190,13 +195,6 @@ const parseJsonField = <T>(
     return fallback;
   }
 };
-const DRAWINGS_CACHE_TTL_MS = config.drawingsCacheTtlMs;
-const {
-  buildDrawingsCacheKey,
-  getCachedDrawingsBody,
-  cacheDrawingsResponse,
-  invalidateDrawingsCache,
-} = createDrawingsCacheStore(DRAWINGS_CACHE_TTL_MS);
 const getUserTrashCollectionId = (userId: string): string => `trash:${userId}`;
 const ensureTrashCollection = async (
   db: Prisma.TransactionClient | PrismaClient,
@@ -205,16 +203,24 @@ const ensureTrashCollection = async (
   const trashCollectionId = getUserTrashCollectionId(userId);
   const trashCollection = await db.collection.findFirst({
     where: { id: trashCollectionId, userId },
+    select: { id: true },
   });
   if (!trashCollection) {
     await db.collection.create({
       data: { id: trashCollectionId, name: "Trash", userId },
     });
   }
-  await db.drawing.updateMany({
-    where: { userId, collectionId: "trash" },
-    data: { collectionId: trashCollectionId },
-  });
+  // Listing collections also calls this legacy repair. Keep that request
+  // read-only once the user's old trash entries have been migrated.
+  const legacyTrash = { userId, collectionId: "trash" };
+  if (
+    await db.drawing.findFirst({ where: legacyTrash, select: { id: true } })
+  ) {
+    await db.drawing.updateMany({
+      where: legacyTrash,
+      data: { collectionId: trashCollectionId },
+    });
+  }
 };
 const PORT = config.port;
 const upload = multer({
@@ -232,8 +238,20 @@ const upload = multer({
     cb(null, true);
   },
 });
+// The bundled nginx strips the /api prefix before proxying, but some reverse
+// proxies forward /api/... as-is. Accept both so the UI keeps working there.
+app.use((req, _res, next) => {
+  if (
+    req.url === "/api" ||
+    req.url.startsWith("/api/") ||
+    req.url.startsWith("/api?")
+  ) {
+    req.url = req.url.slice(4) || "/";
+  }
+  next();
+});
 app.use((req, res, next) => {
-  const requestId = uuidv4();
+  const requestId = randomUUID();
   req.headers["x-request-id"] = requestId;
   res.setHeader("X-Request-ID", requestId);
   next();
@@ -275,8 +293,17 @@ app.use(
       "Authorization",
       "x-csrf-token",
       "x-imported-file",
+      "x-socket-id",
+      "prefer",
+      "content-encoding",
     ],
-    exposedHeaders: ["x-csrf-token", "x-request-id"],
+    exposedHeaders: [
+      "x-csrf-token",
+      "x-request-id",
+      "x-excalidash-missing-images",
+      "x-excalidash-exceeds-limit",
+      "x-excalidash-upload-limit",
+    ],
   }),
 );
 app.use(express.json({ limit: BODY_LIMIT }));
@@ -320,13 +347,32 @@ registerCsrfProtection({
   rateLimitWindowMs: config.csrfRateLimitWindowMs,
   enableDebugLogging: config.debugCsrf,
 });
-app.use("/auth", authRouter);
+const socketHandlers = registerSocketHandlers({
+  io,
+  prisma,
+  authModeService,
+  jwtSecret: config.jwtSecret,
+});
+app.use(
+  "/auth",
+  createAuthRouter({
+    prisma,
+    requireAuth,
+    optionalAuth,
+    authModeService,
+    disconnectRevokedApiKey: socketHandlers.disconnectRevokedApiKey,
+  }),
+);
 const filesFieldSchema = z
   .union([z.record(z.string(), z.unknown()), z.null()])
   .optional()
   .transform((value) => (value === null ? undefined : value));
 const drawingBaseSchema = z.object({
-  name: z.string().trim().min(1).max(255).optional(),
+  name: z
+    .string()
+    .transform(stripControlCharacters)
+    .pipe(z.string().trim().min(1).max(255))
+    .optional(),
   collectionId: z.union([z.string().trim().min(1), z.null()]).optional(),
   preview: z.string().nullable().optional(),
 });
@@ -339,7 +385,9 @@ const drawingCreateSchema = drawingBaseSchema
   .refine(
     (data) => {
       try {
-        const sanitized = sanitizeDrawingData(data);
+        const sanitized = sanitizeDrawingData(data, {
+          elementsValidated: true,
+        });
         Object.assign(data, sanitized);
         return true;
       } catch (error) {
@@ -355,15 +403,19 @@ const drawingUpdateSchemaBase = drawingBaseSchema.extend({
   appState: appStateSchema.optional(),
   files: filesFieldSchema,
   version: z.number().int().positive().optional(),
+  expectedVersion: z.number().int().optional(),
 });
-export const sanitizeDrawingUpdateData = (data: {
-  elements?: unknown[];
-  appState?: Record<string, unknown>;
-  files?: Record<string, unknown>;
-  preview?: string | null;
-  name?: string;
-  collectionId?: string | null;
-}): boolean => {
+export const sanitizeDrawingUpdateData = (
+  data: {
+    elements?: unknown[];
+    appState?: Record<string, unknown>;
+    files?: Record<string, unknown>;
+    preview?: string | null;
+    name?: string;
+    collectionId?: string | null;
+  },
+  elementsValidated: boolean,
+): boolean => {
   const hasSceneFields =
     data.elements !== undefined ||
     data.appState !== undefined ||
@@ -384,7 +436,7 @@ export const sanitizeDrawingUpdateData = (data: {
         name: data.name,
         collectionId: data.collectionId,
       };
-      const sanitized = sanitizeDrawingData(fullData);
+      const sanitized = sanitizeDrawingData(fullData, { elementsValidated });
       if (data.elements !== undefined)
         sanitizedData.elements = sanitized.elements;
       if (data.appState !== undefined)
@@ -409,9 +461,32 @@ export const sanitizeDrawingUpdateData = (data: {
   }
 };
 const drawingUpdateSchema = drawingUpdateSchemaBase.refine(
-  (data) => sanitizeDrawingUpdateData(data as any),
+  (data) => sanitizeDrawingUpdateData(data, true),
   { message: "Invalid or malicious drawing data detected" },
 );
+const drawingSceneDeltaSchema = z
+  .object({
+    baseVersion: z.number().int().positive(),
+    upserts: elementSchema
+      .refine((element) => typeof element.id === "string")
+      .array()
+      .default([]),
+    removedIds: z.string().min(1).max(200).array().default([]),
+    moves: z
+      .tuple([z.string().min(1).max(200), z.string().max(200).nullable()])
+      .array()
+      .optional(),
+    appState: appStateSchema.optional(),
+    files: filesFieldSchema,
+    check: z
+      .object({ count: z.number().int().min(0), versions: z.number() })
+      .optional(),
+  })
+  .refine(
+    (data) =>
+      sanitizeDrawingUpdateData(data as { files?: typeof data.files }, true),
+    { message: "Invalid or malicious drawing data detected" },
+  );
 const respondWithValidationErrors = (
   res: express.Response,
   issues: z.ZodIssue[],
@@ -424,7 +499,10 @@ const respondWithValidationErrors = (
     res.status(400).json({ error: "Invalid drawing payload", details: issues });
   }
 };
-const collectionNameSchema = z.string().trim().min(1).max(100);
+const collectionNameSchema = z
+  .string()
+  .transform(stripControlCharacters)
+  .pipe(z.string().trim().min(1).max(100));
 const validateSqliteHeader = (filePath: string): boolean => {
   try {
     const buffer = Buffer.alloc(16);
@@ -497,15 +575,15 @@ const removeFileIfExists = async (filePath?: string) => {
     console.error("Failed to remove file", { filePath, error });
   }
 };
-const socketHandlers = registerSocketHandlers({
-  io,
-  prisma,
-  authModeService,
-  jwtSecret: config.jwtSecret,
-});
 app.get("/health", async (_req, res) => {
   try {
+    // `SELECT 1` never touches the database file, so a broken SQLite file
+    // (missing WAL, I/O errors, dropped schema) would still look healthy.
+    // Read a real row from a core table so the query goes through the pager.
+    // The response shape and status codes are consumed by the Docker
+    // healthchecks (status === 200), so keep them unchanged.
     await prisma.$queryRaw`SELECT 1`;
+    await prisma.systemConfig.findFirst({ select: { id: true } });
     res.status(200).json({ status: "ok", database: "ok" });
   } catch (error) {
     console.error("Health check failed", error);
@@ -578,19 +656,17 @@ registerDashboardRoutes(app, {
   validateImportedDrawing,
   drawingCreateSchema,
   drawingUpdateSchema,
+  drawingSceneDeltaSchema,
   respondWithValidationErrors,
   collectionNameSchema,
   ensureTrashCollection,
-  invalidateDrawingsCache,
-  buildDrawingsCacheKey,
-  getCachedDrawingsBody,
-  cacheDrawingsResponse,
   MAX_PAGE_SIZE,
   config,
   logAuditEvent,
   internDrawingFiles: (files, userId, drawingId) =>
     internDrawingFilesWithPrisma(files, userId, drawingId, prisma),
   revalidateDrawingAccess: socketHandlers.revalidateDrawingAccess,
+  revalidateCollectionAccess: socketHandlers.revalidateCollectionAccess,
   io,
 });
 registerFileRoutes(app, { prisma, requireAuth, optionalAuth, asyncHandler });
@@ -599,7 +675,6 @@ registerStorageRoutes(app, {
   requireAuth,
   asyncHandler,
   parseJsonField,
-  invalidateDrawingsCache,
   io,
 });
 registerImportExportRoutes({
@@ -615,7 +690,6 @@ registerImportExportRoutes({
   sanitizeText,
   validateImportedDrawing,
   ensureTrashCollection,
-  invalidateDrawingsCache,
   removeFileIfExists,
   verifyDatabaseIntegrityAsync,
   MAX_IMPORT_ARCHIVE_ENTRIES,
@@ -624,6 +698,7 @@ registerImportExportRoutes({
   MAX_IMPORT_MANIFEST_BYTES,
   MAX_IMPORT_DRAWING_BYTES,
   MAX_IMPORT_TOTAL_EXTRACTED_BYTES,
+  MAX_UPLOAD_SIZE_BYTES,
 });
 app.use(errorHandler);
 export { app, httpServer };

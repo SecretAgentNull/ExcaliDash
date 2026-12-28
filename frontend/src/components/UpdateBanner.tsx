@@ -1,8 +1,8 @@
-import { useTranslation } from "../context/useTranslation";
 import React, { useEffect, useState } from "react";
 import { BellOff, ExternalLink, RefreshCw, XCircle } from "lucide-react";
 import * as api from "../api";
 import { PlayfulSelect } from "./PlayfulSelect";
+import { useLocale } from "../context/useLocale";
 
 const CHANNEL_KEY = "excalidash-update-channel";
 const DISMISSED_VERSION_KEY = "excalidash-update-ignored-version";
@@ -97,8 +97,7 @@ const writeCachedInfo = (channel: api.UpdateChannel, info: api.UpdateInfo) => {
 };
 
 export const UpdateBanner: React.FC = () => {
-  const tr = useTranslation();
-
+  const { t } = useLocale();
   const [channel, setChannel] = useState<api.UpdateChannel>(() =>
     readChannel(),
   );
@@ -153,25 +152,25 @@ export const UpdateBanner: React.FC = () => {
   if (!updateAvailable) return null;
 
   return (
-    <div className="sticky top-0 z-[44] -mt-2 mb-6 rounded-xl border border-emerald-200 dark:border-emerald-800/50 bg-emerald-50/80 dark:bg-emerald-950/30 backdrop-blur-md px-3 py-2 shadow-sm transition-all duration-200">
+    <div className="ui-banner z-[44] bg-emerald-50 dark:bg-emerald-950">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex items-center gap-3 min-w-0 flex-1">
           <div className="flex items-center gap-1.5 text-emerald-800 dark:text-emerald-300 flex-shrink-0">
-            <span className="text-xs font-bold">{tr("Update available")}</span>
+            <span className="text-xs font-bold">{t("update.available")}</span>
           </div>
           <div className="min-w-0 flex items-center gap-2">
             <span className="text-sm font-bold text-emerald-950 dark:text-emerald-50 truncate">
               v{info?.latestVersion}
             </span>
-            <span className="hidden sm:inline text-xs font-medium text-emerald-900/60 dark:text-emerald-200/40">
-              ({tr(channel === "stable" ? "Stable" : "Prerelease")})
+            <span className="hidden sm:inline text-xs font-medium text-emerald-800 dark:text-emerald-300">
+              ({channel})
             </span>
           </div>
         </div>
 
         <div className="flex items-center gap-2 ml-auto">
           <PlayfulSelect
-            ariaLabel={tr("Update channel")}
+            ariaLabel={t("update.channel")}
             value={channel}
             onChange={(value) => {
               const next = (
@@ -182,8 +181,8 @@ export const UpdateBanner: React.FC = () => {
             }}
             size="sm"
             options={[
-              { value: "stable", label: tr("Stable") },
-              { value: "prerelease", label: tr("Prerelease") },
+              { value: "stable", label: t("update.channelStable") },
+              { value: "prerelease", label: t("update.channelPrerelease") },
             ]}
           />
 
@@ -192,10 +191,10 @@ export const UpdateBanner: React.FC = () => {
               href={info.latestUrl}
               target="_blank"
               rel="noreferrer"
-              className="ui-button-primary h-8 px-3 text-xs"
+              className="ui-button-primary ui-button-sm"
             >
               <ExternalLink size={14} strokeWidth={2.5} />
-              <span className="hidden sm:inline">{tr("Release")}</span>
+              <span className="hidden sm:inline">{t("update.release")}</span>
             </a>
           ) : null}
 
@@ -207,11 +206,11 @@ export const UpdateBanner: React.FC = () => {
               safeSetSessionItem(closedVersionStorageKey(channel), latest);
               setClosedVersion(latest);
             }}
-            className="ui-button-secondary h-8 px-3 text-[11px]"
-            title={tr("Close (will reappear later)")}
+            className="ui-button-secondary ui-button-sm"
+            title={t("update.closeHint")}
           >
             <XCircle size={14} strokeWidth={2.5} />
-            <span className="hidden sm:inline">{tr("Close")}</span>
+            <span className="hidden sm:inline">{t("common.close")}</span>
           </button>
 
           <button
@@ -222,20 +221,20 @@ export const UpdateBanner: React.FC = () => {
               safeSetItem(DISMISSED_VERSION_KEY, latest);
               setIgnoredVersion(latest);
             }}
-            className="ui-button-secondary h-8 px-3 text-[11px]"
-            title={tr("Ignore this version")}
+            className="ui-button-secondary ui-button-sm"
+            title={t("update.ignoreVersion")}
           >
             <BellOff size={14} strokeWidth={2.5} />
-            <span className="hidden sm:inline">{tr("Ignore")}</span>
+            <span className="hidden sm:inline">{t("update.ignore")}</span>
           </button>
 
           <button
             type="button"
             onClick={() => void load(true)}
             disabled={loading}
-            className="ui-icon-button h-8 w-8"
-            title={tr("Re-check now")}
-            aria-label={tr("Re-check now")}
+            className="ui-icon-button h-8 w-8 rounded-lg"
+            title={t("update.recheck")}
+            aria-label={t("update.recheck")}
           >
             <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
           </button>

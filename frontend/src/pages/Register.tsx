@@ -1,4 +1,3 @@
-import { useTranslation } from "../context/useTranslation";
 import React, { useEffect, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { Check, Copy } from "lucide-react";
@@ -7,11 +6,11 @@ import { Logo } from "../components/Logo";
 import * as api from "../api";
 import { getPasswordPolicy, validatePassword } from "../utils/passwordPolicy";
 import { PasswordRequirements } from "../components/PasswordRequirements";
+import { PasswordInput } from "../components/PasswordInput";
 import { AuthStatusErrorPanel } from "../components/AuthStatusErrorPanel";
+import { useLocale } from "../context/useLocale";
 
 export const Register: React.FC = () => {
-  const tr = useTranslation();
-
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
@@ -33,9 +32,10 @@ export const Register: React.FC = () => {
     isAuthenticated,
     loading: authLoading,
   } = useAuth();
+  const { t } = useLocale();
   const navigate = useNavigate();
 
-  const passwordPolicy = getPasswordPolicy(undefined, tr);
+  const passwordPolicy = getPasswordPolicy();
 
   const bootstrapLogsCommand =
     'docker compose -f docker-compose.prod.yml logs backend --tail=200 | grep "BOOTSTRAP SETUP"';
@@ -101,7 +101,6 @@ export const Register: React.FC = () => {
       <AuthStatusErrorPanel
         message={authStatusError}
         onRetry={retryAuthStatus}
-        fullScreen
       />
     );
   }
@@ -110,13 +109,13 @@ export const Register: React.FC = () => {
     e.preventDefault();
     setError("");
 
-    const passwordError = validatePassword(password, passwordPolicy, tr);
+    const passwordError = validatePassword(password, passwordPolicy);
     if (passwordError) {
       setError(passwordError);
       return;
     }
     if (bootstrapRequired && setupCode.trim().length === 0) {
-      setError(tr("Bootstrap setup code is required"));
+      setError(t("auth.register.setupCodeRequired"));
       return;
     }
 
@@ -132,7 +131,7 @@ export const Register: React.FC = () => {
       navigate("/");
     } catch (err: unknown) {
       const message =
-        err instanceof Error ? err.message : tr("Failed to register");
+        err instanceof Error ? err.message : t("auth.register.failed");
       setError(message);
     } finally {
       setLoading(false);
@@ -151,44 +150,40 @@ export const Register: React.FC = () => {
           <Logo className="mx-auto h-12 w-auto" />
           <h2 className="auth-heading">
             {bootstrapRequired
-              ? tr("Set up admin account")
-              : tr("Create your account")}
+              ? t("auth.register.bootstrapTitle")
+              : t("auth.register.title")}
           </h2>
-          <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
-            {bootstrapRequired ? (
-              <span>{tr("Create the first admin account.")}</span>
-            ) : (
-              <>
-                {tr("Or")}{" "}
-                <Link to="/login" className="ui-link">
-                  {tr("sign in to your existing account")}{" "}
-                </Link>
-              </>
-            )}
-          </p>
+          {!bootstrapRequired && (
+            <p className="auth-subtitle">
+              {t("auth.login.or")}{" "}
+              <Link to="/login" className="ui-link">
+                {t("auth.register.signInLink")}
+              </Link>
+            </p>
+          )}
         </div>
         <form className="auth-panel" onSubmit={handleSubmit}>
           {bootstrapRequired && (
-            <div className="rounded-xl border-2 border-amber-200 bg-amber-50 p-3 text-left text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
-              <div className="font-semibold">{tr("One-time setup code")}</div>
-              <div className="mt-1 text-amber-800 dark:text-amber-200">
-                {tr("Copy it from the backend logs:")}{" "}
-              </div>
-              <div className="mt-2 rounded bg-white dark:bg-neutral-900 p-2">
-                <div className="flex items-start gap-2">
+            <div className="ui-alert-warning text-left text-xs">
+              <div className="font-bold">{t("auth.register.setupCode")}</div>
+              <div className="mt-1">{t("auth.register.copyFromLogs")}</div>
+              <div className="ui-code mt-2 bg-white p-2 pl-3 dark:bg-neutral-900">
+                <div className="flex items-center gap-2">
                   <pre className="min-w-0 flex-1 whitespace-pre-wrap break-words text-[11px] leading-snug">
                     <code className="select-all">{bootstrapLogsCommand}</code>
                   </pre>
                   <button
                     type="button"
                     onClick={() => void copyBootstrapCommand()}
-                    className="ui-icon-button h-7 w-7 shrink-0"
+                    className="ui-icon-button h-8 w-8 rounded-lg"
                     aria-label={
                       copiedBootstrapCmd
-                        ? tr("Copied docker command")
-                        : tr("Copy docker command")
+                        ? t("auth.register.copiedDockerCommand")
+                        : t("auth.register.copyDockerCommand")
                     }
-                    title={copiedBootstrapCmd ? tr("Copied") : tr("Copy")}
+                    title={
+                      copiedBootstrapCmd ? t("common.copied") : t("common.copy")
+                    }
                   >
                     {copiedBootstrapCmd ? (
                       <Check size={14} />
@@ -202,7 +197,7 @@ export const Register: React.FC = () => {
           )}
           {error && (
             <div className="ui-alert-error">
-              <div>{tr(error)}</div>
+              <div>{error}</div>
             </div>
           )}
 
@@ -214,18 +209,20 @@ export const Register: React.FC = () => {
                 disabled={loading}
                 className="ui-button-secondary w-full"
               >
-                {tr("Set up admin with")} {oidcProvider || "OIDC"}
+                {t("auth.register.setupAdminWith", {
+                  provider: oidcProvider || "OIDC",
+                })}
               </button>
-              <div className="text-center text-xs text-gray-500 dark:text-gray-400">
-                {tr("Or use a local account")}{" "}
+              <div className="text-center text-xs text-slate-500 dark:text-neutral-400">
+                {t("auth.register.orUseLocal")}
               </div>
             </div>
           )}
 
-          <div className="rounded-md shadow-sm space-y-4">
+          <div className="space-y-4">
             <div>
               <label htmlFor="name" className="sr-only">
-                {tr("Name")}{" "}
+                {t("auth.name")}
               </label>
               <input
                 id="name"
@@ -234,14 +231,14 @@ export const Register: React.FC = () => {
                 autoComplete="name"
                 required
                 className="ui-input block w-full"
-                placeholder={tr("Your name")}
+                placeholder={t("auth.yourName")}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
             </div>
             <div>
               <label htmlFor="email" className="sr-only">
-                {tr("Email address")}{" "}
+                {t("auth.emailAddress")}
               </label>
               <input
                 id="email"
@@ -250,39 +247,38 @@ export const Register: React.FC = () => {
                 autoComplete="email"
                 required
                 className="ui-input block w-full"
-                placeholder={tr("Email address")}
+                placeholder={t("auth.emailAddress")}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
             </div>
             <div>
               <label htmlFor="password" className="sr-only">
-                {tr("Password")}{" "}
+                {t("auth.password")}
               </label>
-              <input
+              <PasswordInput
                 id="password"
                 name="password"
-                type="password"
                 autoComplete="new-password"
                 required
                 minLength={passwordPolicy.minLength}
                 maxLength={passwordPolicy.maxLength}
                 pattern={passwordPolicy.patternHtml}
                 className="ui-input block w-full"
-                placeholder={tr("Password")}
+                placeholder={t("auth.password")}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
               <PasswordRequirements
                 password={password}
                 policy={passwordPolicy}
-                className="text-gray-600 dark:text-gray-400"
+                className="text-slate-600 dark:text-neutral-400"
               />
             </div>
             {bootstrapRequired && (
               <div>
                 <label htmlFor="setupCode" className="sr-only">
-                  {tr("Bootstrap setup code")}{" "}
+                  {t("auth.register.bootstrapSetupCode")}
                 </label>
                 <input
                   id="setupCode"
@@ -290,8 +286,8 @@ export const Register: React.FC = () => {
                   type="text"
                   autoComplete="one-time-code"
                   required
-                  className="ui-input block w-full border-amber-300 dark:border-amber-700"
-                  placeholder={tr("One-time setup code")}
+                  className="ui-input block w-full"
+                  placeholder={t("auth.register.setupCode")}
                   value={setupCode}
                   onChange={(e) => setSetupCode(e.target.value.toUpperCase())}
                 />
@@ -305,7 +301,9 @@ export const Register: React.FC = () => {
               disabled={loading}
               className="ui-button-primary w-full"
             >
-              {loading ? tr("Creating account...") : tr("Create account")}
+              {loading
+                ? t("auth.register.creatingAccount")
+                : t("auth.register.createAccount")}
             </button>
           </div>
         </form>

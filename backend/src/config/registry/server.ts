@@ -45,13 +45,6 @@ export const serverEnv: readonly EnvVarSpec[] = [
     example: "1",
   },
   {
-    name: "DRAWINGS_CACHE_TTL_MS",
-    group: "Server",
-    kind: "number",
-    default: "5000",
-    doc: "In-memory drawings list cache TTL in milliseconds.",
-  },
-  {
     name: "SNAPSHOT_RETENTION_DAYS",
     group: "Server",
     kind: "number",
@@ -59,11 +52,25 @@ export const serverEnv: readonly EnvVarSpec[] = [
     doc: "Number of days to retain drawing snapshots before the hourly sweep prunes them.",
   },
   {
+    name: "SNAPSHOT_MIN_INTERVAL_SECONDS",
+    group: "Server",
+    kind: "number",
+    default: "0",
+    doc: "Positive values coalesce ordinary scene PUTs within this interval. Saves that remove more than 10% of live elements and history restores always snapshot. 0 snapshots every scene PUT.",
+  },
+  {
     name: "UPLOAD_MAX_MB",
     group: "Server",
     kind: "number",
     default: "100",
     doc: "Maximum size (in MB) of a single uploaded file accepted by multer (imports, database restores).",
+  },
+  {
+    name: "IMPORT_MAX_TOTAL_MB",
+    group: "Server",
+    kind: "number",
+    default: "512",
+    doc: "Maximum total unpacked size (in MB) of an imported .excalidash backup.",
   },
   {
     name: "BODY_LIMIT_MB",

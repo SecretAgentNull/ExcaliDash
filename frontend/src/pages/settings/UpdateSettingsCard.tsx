@@ -1,9 +1,9 @@
-import { useTranslation } from "../../context/useTranslation";
 import type { ReactNode } from "react";
 import { Check, FlaskConical, RefreshCw, ShieldCheck } from "lucide-react";
 import type * as api from "../../api";
 import { PlayfulSelect } from "../../components/PlayfulSelect";
 import { SettingsRow, settingsButtonClass } from "./SettingsRow";
+import { useLocale } from "../../context/useLocale";
 
 type UpdateSettingsCardProps = {
   updateChannel: api.UpdateChannel;
@@ -22,29 +22,34 @@ export const UpdateSettingsCard = ({
   onChannelChange,
   onCheckForUpdates,
 }: UpdateSettingsCardProps) => {
-  const tr = useTranslation();
-
-  let status: ReactNode = tr("Status unknown");
+  const { t } = useLocale();
+  let status: ReactNode = t("settings.update.statusUnknown");
   if (updateInfo?.outboundEnabled === false) {
-    status = tr("Update checks disabled");
+    status = t("settings.update.checksDisabled");
   } else if (updateLoading) {
-    status = tr("Checking…");
+    status = t("settings.update.checking");
   } else if (updateInfo?.isUpdateAvailable) {
     status = (
       <span className="font-bold text-emerald-600 dark:text-emerald-400">
-        v{updateInfo.latestVersion} {tr("available")}{" "}
+        {t("settings.update.versionAvailable", {
+          version: updateInfo.latestVersion ?? "",
+        })}
       </span>
     );
   } else if (updateInfo?.latestVersion) {
     status = (
       <span className="inline-flex items-center gap-1">
-        <Check size={12} strokeWidth={3} className="text-emerald-500" />
-        {tr("Up to date")}{" "}
+        <Check
+          size={12}
+          strokeWidth={3}
+          className="text-emerald-600 dark:text-emerald-400"
+        />
+        {t("settings.update.upToDate")}
       </span>
     );
   } else if (updateError) {
     status = (
-      <span className="text-red-600 dark:text-red-400">{tr(updateError)}</span>
+      <span className="text-rose-600 dark:text-rose-400">{updateError}</span>
     );
   }
 
@@ -53,8 +58,8 @@ export const UpdateSettingsCard = ({
       icon={
         <RefreshCw size={20} className={updateLoading ? "animate-spin" : ""} />
       }
-      tileClassName="border-black bg-emerald-400 text-black dark:border-neutral-700 dark:bg-emerald-400 dark:text-black"
-      title={tr("Updates")}
+      tileClassName="bg-emerald-400"
+      title={t("settings.update.title")}
       description={
         <span className="inline-flex flex-wrap items-center gap-2">
           {status}
@@ -62,20 +67,22 @@ export const UpdateSettingsCard = ({
             href="https://github.com/ZimengXiong/ExcaliDash/releases"
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center font-bold text-indigo-600 hover:underline dark:text-indigo-400"
+            className="ui-link"
           >
-            {tr("Releases")}{" "}
+            {t("settings.update.releases")}
           </a>
           {updateInfo?.error && !updateLoading ? (
-            <span className="basis-full text-red-500 dark:text-red-400">
-              {tr("Error:")} {updateInfo.error}
+            <span className="basis-full text-rose-600 dark:text-rose-400">
+              {t("settings.update.error", { error: updateInfo.error })}
             </span>
           ) : null}
         </span>
       }
     >
       <PlayfulSelect
-        ariaLabel={tr("Update channel")}
+        ariaLabel={t("update.channel")}
+        portal
+        align="right"
         value={updateChannel}
         onChange={(value) =>
           onChannelChange(value === "prerelease" ? "prerelease" : "stable")
@@ -83,12 +90,12 @@ export const UpdateSettingsCard = ({
         options={[
           {
             value: "stable",
-            label: tr("Stable"),
+            label: t("settings.update.stable"),
             icon: <ShieldCheck size={14} />,
           },
           {
             value: "prerelease",
-            label: tr("Prerelease"),
+            label: t("settings.update.prerelease"),
             icon: <FlaskConical size={14} />,
           },
         ]}
@@ -99,7 +106,7 @@ export const UpdateSettingsCard = ({
         disabled={updateLoading}
         className={settingsButtonClass}
       >
-        {tr("Check")}{" "}
+        {t("settings.update.check")}
       </button>
     </SettingsRow>
   );

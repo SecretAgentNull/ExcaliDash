@@ -4,6 +4,7 @@ import {
   config,
   validatePasswordAgainstPolicy,
 } from "../config";
+import { defaultElementStyleSchema } from "../security";
 
 const passwordPolicyMessage = () =>
   buildPasswordPolicyMessage(config.passwordPolicy);
@@ -145,12 +146,15 @@ export const apiKeyCreateSchema = z.object({
 
 export const userPreferencesSchema = z
   .object({
-    theme: z.enum(["light", "dark"]).optional(),
+    theme: z.enum(["light", "dark", "system"]).optional(),
     dashboardSortField: z.enum(["name", "createdAt", "updatedAt"]).optional(),
     dashboardSortDirection: z.enum(["asc", "desc"]).optional(),
     language: z.string().trim().min(1).max(35).optional(),
     gridStep: z.number().int().min(1).max(100).optional(),
     editorAutoHide: z.boolean().optional(),
     compactSidebar: z.boolean().optional(),
+    appendDroppedDrawings: z.boolean().optional(),
+    // null resets to Excalidraw's own defaults.
+    defaultElementStyle: defaultElementStyleSchema.nullable().optional(),
   })
   .strict();

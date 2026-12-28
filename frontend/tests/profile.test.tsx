@@ -1,10 +1,10 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Profile } from "../src/pages/Profile";
 import { LocaleContext } from "../src/context/localeContext";
-import { translate, type Locale } from "../src/i18n";
+import { loadLocale, translate, type Locale } from "../src/i18n";
 
 const { auth } = vi.hoisted(() => ({
   auth: {
@@ -43,6 +43,8 @@ const render = (locale: Locale = "en") =>
       </LocaleContext.Provider>
     </MemoryRouter>,
   );
+
+beforeAll(() => loadLocale("ru"));
 
 beforeEach(() => {
   auth.authEnabled = false;

@@ -1,18 +1,27 @@
 import type { MutableRefObject } from "react";
 import * as api from "../../api";
-import { reconcileElements } from "../../utils/sync";
+import { sortByOrderKey } from "../../utils/orderKeys";
+import {
+  captureElementRevisions,
+  reconcileElements,
+  type CommittedScene,
+} from "../../utils/sync";
+import { createSceneBase, type SceneBase } from "./sceneBase";
 import {
   filesNeedRehydration,
   rehydrateFilesFromUrls,
+  withoutStoredSvgs,
 } from "../../utils/rehydrateFiles";
 
 type ReconcileRefs = {
+  committedScene?: CommittedScene;
   currentDrawingVersion: MutableRefObject<number | null>;
   excalidrawAPI: MutableRefObject<any>;
   isSyncing: MutableRefObject<boolean>;
   latestElements: MutableRefObject<readonly any[]>;
   latestFiles: MutableRefObject<any>;
   lastSyncedFiles: MutableRefObject<Record<string, any>>;
+  sceneBase?: MutableRefObject<SceneBase | null>;
 };
 
 /**
@@ -28,9 +37,13 @@ export const reloadAndReconcile = async (
   localElements: readonly any[],
   localFiles: Record<string, any>,
   isCurrent: () => boolean = () => true,
-): Promise<{ elements: readonly any[]; files: Record<string, any> } | null> => {
+): Promise<{
+  elements: readonly any[];
+  files: Record<string, any>;
+  appState: Record<string, any>;
+} | null> => {
   if (!isCurrent()) return null;
-  const remote = await api.getDrawing(drawingId);
+  const remote = await api.getDrawing(drawingId, { omitPreview: true });
   if (!isCurrent()) return null;
   const storedRemoteFiles =
     (remote.files as Record<string, any> | undefined) || {};
@@ -42,33 +55,66 @@ export const reloadAndReconcile = async (
   const liveElements =
     editor?.getSceneElementsIncludingDeleted?.() ?? refs.latestElements.current;
   const remoteElements = Array.isArray(remote.elements) ? remote.elements : [];
-  const mergedElements = reconcileElements(
+  const liveAppState = editor?.getAppState?.();
+  const reconciled = reconcileElements(
     reconcileElements(localElements, liveElements),
     remoteElements,
-    editor?.getAppState?.(),
+    liveAppState,
     true,
   );
+  refs.committedScene?.commit(
+    remote.version,
+    captureElementRevisions(remoteElements),
+  );
+  const keptElements =
+    refs.committedScene?.withoutRemoved(reconciled, liveAppState) ?? reconciled;
+  const mergedElements = sortByOrderKey(keptElements) ?? keptElements;
   const mergedFiles = {
     ...remoteFiles,
     ...localFiles,
     ...refs.latestFiles.current,
     ...editor?.getFiles?.(),
   };
-  if (typeof remote.version === "number") {
-    refs.currentDrawingVersion.current = Math.max(
-      refs.currentDrawingVersion.current ?? 0,
+  const remoteAppState =
+    remote.appState && typeof remote.appState === "object"
+      ? (remote.appState as Record<string, any>)
+      : {};
+  const syncedAppState: Record<string, any> = {};
+  for (const key of [
+    "viewBackgroundColor",
+    "gridSize",
+    "gridStep",
+    "gridModeEnabled",
+  ]) {
+    if (key in remoteAppState) {
+      syncedAppState[key] = remoteAppState[key];
+    }
+  }
+  const mergedAppState = {
+    ...(editor?.getAppState?.() || {}),
+    ...syncedAppState,
+  };
+  refs.currentDrawingVersion.current = remote.version;
+  if (refs.sceneBase) {
+    refs.sceneBase.current = createSceneBase(
       remote.version,
+      remoteElements,
+      remoteAppState,
+      storedRemoteFiles,
     );
   }
   if (editor) {
     refs.isSyncing.current = true;
     try {
       if (typeof editor.addFiles === "function") {
-        editor.addFiles(Object.values(mergedFiles));
+        editor.addFiles(Object.values(withoutStoredSvgs(mergedFiles)));
       }
       if (typeof editor.updateScene === "function") {
         editor.updateScene({
           elements: mergedElements,
+          ...(Object.keys(syncedAppState).length > 0
+            ? { appState: syncedAppState }
+            : {}),
           captureUpdate: "NEVER",
         });
       }
@@ -79,5 +125,9 @@ export const reloadAndReconcile = async (
   refs.latestElements.current = mergedElements;
   refs.latestFiles.current = mergedFiles;
   refs.lastSyncedFiles.current = mergedFiles;
-  return { elements: mergedElements, files: mergedFiles };
+  return {
+    elements: mergedElements,
+    files: mergedFiles,
+    appState: mergedAppState,
+  };
 };
