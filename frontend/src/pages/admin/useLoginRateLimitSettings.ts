@@ -1,8 +1,10 @@
-import { useTranslation } from "../../context/useTranslation";
 import { useBeforeUnload } from "react-router-dom";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import * as api from "../../api";
+// translateCurrent keeps these callbacks stable so locale changes don't
+// retrigger the load/auto-save effects that depend on them.
+import { translateCurrent as t } from "../../i18n";
 
 type LoginRateLimitFormState = {
   enabled: boolean;
@@ -28,8 +30,6 @@ export const useLoginRateLimitSettings = ({
   setError,
   setSuccess,
 }: UseLoginRateLimitSettingsParams) => {
-  const tr = useTranslation();
-
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [enabled, setEnabled] = useState(true);
@@ -81,7 +81,7 @@ export const useLoginRateLimitSettings = ({
       setMaxAttempts(nextConfig.max);
       setSavedConfig(nextConfig);
     } catch (err: unknown) {
-      let message = tr("Failed to load rate limit config");
+      let message = t("admin.rateLimit.errors.load");
       if (api.isAxiosError(err)) {
         message =
           err.response?.data?.message || err.response?.data?.error || message;
@@ -90,7 +90,7 @@ export const useLoginRateLimitSettings = ({
     } finally {
       setLoading(false);
     }
-  }, [tr, setError]);
+  }, [setError]);
 
   const saveConfig = useCallback(async () => {
     if (saving) return false;
@@ -119,10 +119,10 @@ export const useLoginRateLimitSettings = ({
       setMaxAttempts(nextConfig.max);
       setSavedConfig(nextConfig);
       setAutoSaveQueued(false);
-      toast.success(tr("Login rate limit changes saved"));
+      toast.success(t("admin.rateLimit.changesSaved"));
       return true;
     } catch (err: unknown) {
-      let message = tr("Failed to save rate limit config");
+      let message = t("admin.rateLimit.errors.save");
       if (api.isAxiosError(err)) {
         message =
           err.response?.data?.message || err.response?.data?.error || message;
@@ -132,12 +132,12 @@ export const useLoginRateLimitSettings = ({
     } finally {
       setSaving(false);
     }
-  }, [tr, saving, normalizedConfig, setError]);
+  }, [saving, normalizedConfig, setError]);
 
   const reset = useCallback(async () => {
     const identifier = resetIdentifier.trim();
     if (!identifier) {
-      setError(tr("Enter an email/username to reset"));
+      setError(t("admin.rateLimit.errors.identifierRequired"));
       return;
     }
     setResetLoading(true);
@@ -145,10 +145,10 @@ export const useLoginRateLimitSettings = ({
     setSuccess("");
     try {
       await api.api.post("/auth/rate-limit/login/reset", { identifier });
-      setSuccess(tr("Reset login rate limit for {0}", { 0: identifier }));
+      setSuccess(t("admin.rateLimit.resetDone", { identifier }));
       setResetIdentifier("");
     } catch (err: unknown) {
-      let message = tr("Failed to reset rate limit");
+      let message = t("admin.rateLimit.errors.reset");
       if (api.isAxiosError(err)) {
         message =
           err.response?.data?.message || err.response?.data?.error || message;
@@ -157,7 +157,7 @@ export const useLoginRateLimitSettings = ({
     } finally {
       setResetLoading(false);
     }
-  }, [tr, resetIdentifier, setError, setSuccess]);
+  }, [resetIdentifier, setError, setSuccess]);
 
   useEffect(() => {
     if (!authEnabled || !isAdmin) return;

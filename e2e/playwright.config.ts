@@ -24,11 +24,16 @@ process.env.API_URL = BACKEND_URL;
 export default defineConfig({
   testDir: "./tests",
   testMatch: AUTHENTICATED
-    ? ["**/auth-workflows.spec.ts", "**/ui-review.spec.ts"]
+    ? ["**/auth-workflows.spec.ts", "**/fork.spec.ts", "**/ui-review.spec.ts"]
     : "**/*.spec.ts",
   testIgnore: AUTHENTICATED
     ? []
-    : ["**/auth-workflows.spec.ts", "**/ui-review.spec.ts"],
+    : [
+        "**/auth-workflows.spec.ts",
+        "**/fork.spec.ts",
+        "**/ui-review.spec.ts",
+        "**/simulators/**",
+      ],
 
   globalSetup: AUTHENTICATED ? "./global-setup-auth" : "./global-setup",
 

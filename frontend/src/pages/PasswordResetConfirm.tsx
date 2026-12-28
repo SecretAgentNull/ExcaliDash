@@ -1,4 +1,3 @@
-import { useTranslation } from "../context/useTranslation";
 import React, { useState, useEffect, useLayoutEffect, useMemo } from "react";
 import { useLocation, useNavigate, Link } from "react-router-dom";
 import { Logo } from "../components/Logo";
@@ -7,12 +6,12 @@ import { getPasswordPolicy, validatePassword } from "../utils/passwordPolicy";
 import { PasswordRequirements } from "../components/PasswordRequirements";
 import { PasswordInput } from "../components/PasswordInput";
 import { PasswordMatch } from "../components/PasswordMatch";
+import { useLocale } from "../context/useLocale";
 
 export const PasswordResetConfirm: React.FC = () => {
-  const tr = useTranslation();
-
   const location = useLocation();
   const navigate = useNavigate();
+  const { t } = useLocale();
   const token = useMemo(() => {
     const fragmentParams = new URLSearchParams(location.hash.replace(/^#/, ""));
     return (
@@ -40,31 +39,31 @@ export const PasswordResetConfirm: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
-  const passwordPolicy = getPasswordPolicy(undefined, tr);
+  const passwordPolicy = getPasswordPolicy();
 
   useEffect(() => {
     if (!token) {
-      setError(tr("Invalid reset link. Please request a new password reset."));
+      setError(t("auth.resetConfirm.invalidLink"));
     }
-  }, [tr, token]);
+  }, [token, t]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
 
     if (password !== confirmPassword) {
-      setError(tr("Passwords do not match"));
+      setError(t("password.mismatch"));
       return;
     }
 
-    const passwordError = validatePassword(password, passwordPolicy, tr);
+    const passwordError = validatePassword(password, passwordPolicy);
     if (passwordError) {
       setError(passwordError);
       return;
     }
 
     if (!token) {
-      setError(tr("Invalid reset token"));
+      setError(t("auth.resetConfirm.invalidToken"));
       return;
     }
 
@@ -77,10 +76,10 @@ export const PasswordResetConfirm: React.FC = () => {
         navigate("/login");
       }, 3000);
     } catch (err: unknown) {
-      let message = tr("Failed to reset password");
+      let message = t("auth.mustReset.failed");
       if (isAxiosError(err)) {
         if (err.response?.status === 404) {
-          message = tr("Password reset feature is not enabled on this server");
+          message = t("auth.resetConfirm.notEnabled");
         } else if (err.response?.data?.message) {
           message = err.response.data.message;
         } else if (err.response?.data?.error) {
@@ -103,13 +102,15 @@ export const PasswordResetConfirm: React.FC = () => {
         <div className="auth-wrap">
           <div className="text-center">
             <Logo className="mx-auto h-12 w-auto" />
-            <h2 className="auth-heading">{tr("Password reset successful")}</h2>
-            <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
-              {tr("Your password has been reset. Redirecting to login...")}{" "}
+            <h2 className="auth-heading">
+              {t("auth.resetConfirm.successTitle")}
+            </h2>
+            <p className="auth-subtitle">
+              {t("auth.resetConfirm.successMessage")}
             </p>
             <div className="mt-6">
-              <Link to="/login" className="ui-link">
-                {tr("Go to login")}{" "}
+              <Link to="/login" className="ui-link text-sm">
+                {t("auth.goToLogin")}
               </Link>
             </div>
           </div>
@@ -123,18 +124,18 @@ export const PasswordResetConfirm: React.FC = () => {
       <div className="auth-wrap">
         <div className="text-center">
           <Logo className="mx-auto h-12 w-auto" />
-          <h2 className="auth-heading">{tr("Set new password")}</h2>
+          <h2 className="auth-heading">{t("auth.mustReset.submit")}</h2>
         </div>
         <form className="auth-panel" onSubmit={handleSubmit}>
           {error && (
             <div className="ui-alert-error">
-              <div>{tr(error)}</div>
+              <div>{error}</div>
             </div>
           )}
           <div className="space-y-4">
             <div>
               <label htmlFor="password" className="sr-only">
-                {tr("New password")}{" "}
+                {t("password.newPassword")}
               </label>
               <PasswordInput
                 id="password"
@@ -145,19 +146,19 @@ export const PasswordResetConfirm: React.FC = () => {
                 maxLength={passwordPolicy.maxLength}
                 pattern={passwordPolicy.patternHtml}
                 className="ui-input block w-full"
-                placeholder={tr("New password")}
+                placeholder={t("password.newPassword")}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
               <PasswordRequirements
                 password={password}
                 policy={passwordPolicy}
-                className="text-gray-600 dark:text-gray-400"
+                className="text-slate-600 dark:text-neutral-400"
               />
             </div>
             <div>
               <label htmlFor="confirmPassword" className="sr-only">
-                {tr("Confirm password")}{" "}
+                {t("password.confirmPassword")}
               </label>
               <PasswordInput
                 id="confirmPassword"
@@ -167,7 +168,7 @@ export const PasswordResetConfirm: React.FC = () => {
                 minLength={passwordPolicy.minLength}
                 maxLength={passwordPolicy.maxLength}
                 className="ui-input block w-full"
-                placeholder={tr("Confirm password")}
+                placeholder={t("password.confirmPassword")}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
               />
@@ -184,16 +185,18 @@ export const PasswordResetConfirm: React.FC = () => {
               disabled={loading || !token}
               className="ui-button-primary w-full"
             >
-              {loading ? tr("Resetting...") : tr("Reset password")}
+              {loading
+                ? t("auth.resetConfirm.resetting")
+                : t("auth.resetConfirm.submit")}
             </button>
           </div>
-
-          <div className="text-center">
-            <Link to="/login" className="ui-link">
-              {tr("Back to login")}{" "}
-            </Link>
-          </div>
         </form>
+
+        <div className="text-center">
+          <Link to="/login" className="ui-link text-sm">
+            {t("auth.backToLogin")}
+          </Link>
+        </div>
       </div>
     </div>
   );

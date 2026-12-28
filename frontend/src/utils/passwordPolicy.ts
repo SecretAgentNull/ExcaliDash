@@ -1,4 +1,6 @@
-import { englishTranslation, type Translator } from "../locales";
+import { getCurrentLocale, translateCurrent as t } from "../i18n";
+import { formatList } from "../i18n/format";
+
 export type PasswordPolicy = {
   minLength: number;
   maxLength: number;
@@ -58,32 +60,39 @@ const buildPatternHtml = (policy: PasswordPolicyResponse): string => {
   return `${parts.join("")}.{${policy.minLength},${policy.maxLength}}`;
 };
 
-const buildPolicyMessage = (
-  policy: PasswordPolicyResponse,
-  tr: Translator = englishTranslation,
-): string => {
+const buildPolicyMessage = (policy: PasswordPolicyResponse): string => {
   const requirements = [
-    tr("at least {0} characters", { "0": policy.minLength }),
+    t("password.policy.atLeastChars", { count: policy.minLength }),
   ];
-  if (policy.requireUppercase) requirements.push(tr("one uppercase letter"));
-  if (policy.requireLowercase) requirements.push(tr("one lowercase letter"));
-  if (policy.requireNumber) requirements.push(tr("one number"));
-  if (policy.requireSymbol) requirements.push(tr("one symbol"));
-  return tr("Password must be {0}", { "0": requirements.join(", ") });
+  if (policy.requireUppercase)
+    requirements.push(t("password.policy.oneUppercase"));
+  if (policy.requireLowercase)
+    requirements.push(t("password.policy.oneLowercase"));
+  if (policy.requireNumber) requirements.push(t("password.policy.oneNumber"));
+  if (policy.requireSymbol) requirements.push(t("password.policy.oneSymbol"));
+  return t("password.policy.mustBe", {
+    requirements: formatList(requirements, getCurrentLocale()),
+  });
 };
 
-const buildRequirementsText = (
-  policy: PasswordPolicyResponse,
-  tr: Translator = englishTranslation,
-): string => {
+const buildRequirementsText = (policy: PasswordPolicyResponse): string => {
   const requirements = [
-    tr("{0}-{1} characters", { "0": policy.minLength, "1": policy.maxLength }),
+    t("password.policy.charRange", {
+      min: policy.minLength,
+      max: policy.maxLength,
+    }),
   ];
-  if (policy.requireUppercase) requirements.push(tr("1 uppercase letter"));
-  if (policy.requireLowercase) requirements.push(tr("1 lowercase letter"));
-  if (policy.requireNumber) requirements.push(tr("1 number"));
-  if (policy.requireSymbol) requirements.push(tr("1 symbol"));
-  return `${requirements.join(", ")}.`;
+  if (policy.requireUppercase)
+    requirements.push(t("password.policy.oneUppercaseShort"));
+  if (policy.requireLowercase)
+    requirements.push(t("password.policy.oneLowercaseShort"));
+  if (policy.requireNumber)
+    requirements.push(t("password.policy.oneNumberShort"));
+  if (policy.requireSymbol)
+    requirements.push(t("password.policy.oneSymbolShort"));
+  return t("password.policy.requirementsText", {
+    requirements: formatList(requirements, getCurrentLocale()),
+  });
 };
 
 const normalizePolicy = (
@@ -131,12 +140,9 @@ export const cachePasswordPolicy = (
   }
 };
 
-export const getPasswordPolicy = (
-  opts?: {
-    strong?: boolean;
-  },
-  tr: Translator = englishTranslation,
-): PasswordPolicy => {
+export const getPasswordPolicy = (opts?: {
+  strong?: boolean;
+}): PasswordPolicy => {
   const strong = typeof opts?.strong === "boolean" ? opts.strong : true;
   const base = strong
     ? (readCachedPolicy() ?? DEFAULT_STRONG_POLICY)
@@ -153,21 +159,20 @@ export const getPasswordPolicy = (
     requiresComplexity,
     pattern: new RegExp(`^${patternHtml}$`),
     patternHtml,
-    requirementsText: buildRequirementsText(base, tr),
-    validationMessage: buildPolicyMessage(base, tr),
+    requirementsText: buildRequirementsText(base),
+    validationMessage: buildPolicyMessage(base),
   };
 };
 
 export const getPasswordRequirements = (
   password: string,
   policy: PasswordPolicy,
-  tr: Translator = englishTranslation,
 ): PasswordRequirement[] => {
   const value = typeof password === "string" ? password : "";
   const requirements: PasswordRequirement[] = [
     {
       id: "minLength",
-      label: tr("At least {0} characters", { "0": policy.minLength }),
+      label: t("password.requirement.minLength", { count: policy.minLength }),
       ok: value.length >= policy.minLength,
     },
   ];
@@ -175,28 +180,28 @@ export const getPasswordRequirements = (
   if (policy.requireUppercase) {
     requirements.push({
       id: "uppercase",
-      label: tr("One uppercase letter (A-Z)"),
+      label: t("password.requirement.uppercase"),
       ok: /[A-Z]/.test(value),
     });
   }
   if (policy.requireLowercase) {
     requirements.push({
       id: "lowercase",
-      label: tr("One lowercase letter (a-z)"),
+      label: t("password.requirement.lowercase"),
       ok: /[a-z]/.test(value),
     });
   }
   if (policy.requireNumber) {
     requirements.push({
       id: "number",
-      label: tr("One number (0-9)"),
+      label: t("password.requirement.number"),
       ok: /\d/.test(value),
     });
   }
   if (policy.requireSymbol) {
     requirements.push({
       id: "symbol",
-      label: tr("One symbol"),
+      label: t("password.requirement.symbol"),
       ok: /[^A-Za-z0-9]/.test(value),
     });
   }
@@ -207,14 +212,11 @@ export const getPasswordRequirements = (
 export const validatePassword = (
   password: string,
   policy: PasswordPolicy,
-  tr: Translator = englishTranslation,
 ): string | null => {
   if (typeof password !== "string") return policy.validationMessage;
   if (password.length < policy.minLength) return policy.validationMessage;
   if (password.length > policy.maxLength)
-    return tr("Password must be at most {0} characters long", {
-      "0": policy.maxLength,
-    });
+    return t("password.policy.tooLong", { max: policy.maxLength });
   if (policy.requireUppercase && !/[A-Z]/.test(password))
     return policy.validationMessage;
   if (policy.requireLowercase && !/[a-z]/.test(password))

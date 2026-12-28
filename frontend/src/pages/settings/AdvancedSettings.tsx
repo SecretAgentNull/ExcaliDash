@@ -1,4 +1,3 @@
-import { useTranslation } from "../../context/useTranslation";
 import type React from "react";
 import {
   ArchiveRestore,
@@ -9,6 +8,7 @@ import {
 } from "lucide-react";
 import { SettingsRow, settingsButtonClass } from "./SettingsRow";
 import { importLegacyFiles } from "../../utils/importUtils";
+import { useLocale } from "../../context/useLocale";
 
 type DialogState = { isOpen: boolean; message: string };
 type SuccessDialogState = { isOpen: boolean; message: React.ReactNode };
@@ -46,22 +46,23 @@ export const AdvancedSettings = ({
   setImportError,
   setImportSuccess,
 }: AdvancedSettingsProps) => {
-  const tr = useTranslation();
+  const { t } = useLocale();
   return (
-    <details className="group mt-10 overflow-hidden rounded-2xl border-2 border-black bg-white shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] dark:border-neutral-700 dark:bg-neutral-900 dark:shadow-[4px_4px_0px_0px_rgba(255,255,255,0.2)]">
-      <summary className="flex cursor-pointer select-none items-center gap-2 px-4 py-3.5 text-sm font-bold text-slate-800 dark:text-neutral-200 sm:px-5 sm:text-base">
+    <details className="ui-card group mt-8 overflow-hidden">
+      <summary className="flex cursor-pointer select-none items-center gap-2 px-4 py-3.5 text-sm font-bold text-slate-900 dark:text-white sm:px-5 sm:text-base">
         <ChevronRight
           size={16}
+          strokeWidth={2.5}
           className="transition-transform group-open:rotate-90"
         />
-        {tr("Advanced")}{" "}
+        {t("settings.advanced")}
       </summary>
       <div className="divide-y divide-slate-100 border-t-2 border-slate-100 dark:divide-neutral-800 dark:border-neutral-800">
         <SettingsRow
           icon={<Upload size={20} />}
-          tileClassName="border-black bg-blue-400 text-black dark:border-neutral-700 dark:bg-blue-400 dark:text-black"
-          title={tr("Import backup")}
-          description={tr("Merge a .excalidash backup into your account")}
+          tileClassName="bg-blue-400"
+          title={t("settings.importBackup")}
+          description={t("settings.importBackupDescription")}
         >
           <input
             type="file"
@@ -82,17 +83,17 @@ export const AdvancedSettings = ({
             disabled={backupImportLoading}
             className={settingsButtonClass}
           >
-            {backupImportLoading ? tr("Verifying…") : tr("Choose file")}
+            {backupImportLoading
+              ? t("settings.verifying")
+              : t("settings.chooseFile")}
           </button>
         </SettingsRow>
 
         <SettingsRow
           icon={<ArchiveRestore size={20} />}
-          tileClassName="border-black bg-amber-300 text-black dark:border-neutral-700 dark:bg-amber-400 dark:text-black"
-          title={tr("Legacy import")}
-          description={tr(
-            "Import .excalidraw, legacy JSON, ZIP, or a legacy SQLite database",
-          )}
+          tileClassName="bg-amber-400"
+          title={t("settings.legacyImport")}
+          description={t("settings.legacyImportDescription")}
         >
           <input
             type="file"
@@ -111,9 +112,7 @@ export const AdvancedSettings = ({
                 if (files.length > 1) {
                   setImportError({
                     isOpen: true,
-                    message: tr(
-                      "Import legacy database files separately from other files.",
-                    ),
+                    message: t("settings.errors.legacyDbSeparately"),
                   });
                 } else {
                   await verifyLegacyDbFile(databaseFile);
@@ -121,29 +120,22 @@ export const AdvancedSettings = ({
                 event.target.value = "";
                 return;
               }
-              const result = await importLegacyFiles(
-                files,
-                null,
-                () => {},
-                undefined,
-                tr,
-              );
+              const result = await importLegacyFiles(files, null, () => {});
               if (result.failed > 0) {
                 setImportError({
                   isOpen: true,
-                  message: tr(
-                    "Import completed with errors.\nSucceeded: {0}\nFailed: {1}\nErrors:\n{2}",
-                    {
-                      0: result.success,
-                      1: result.failed,
-                      2: result.errors.join("\n"),
-                    },
-                  ),
+                  message: t("settings.importCompletedWithErrors", {
+                    success: result.success,
+                    failed: result.failed,
+                    errors: result.errors.join("\n"),
+                  }),
                 });
               } else {
                 setImportSuccess({
                   isOpen: true,
-                  message: tr("Imported {0} file(s).", { 0: result.success }),
+                  message: t("settings.importedFiles", {
+                    count: result.success,
+                  }),
                 });
               }
               event.target.value = "";
@@ -156,24 +148,22 @@ export const AdvancedSettings = ({
             disabled={legacyDbImportLoading}
             className={settingsButtonClass}
           >
-            {legacyDbImportLoading ? tr("Verifying…") : tr("Choose files")}
+            {legacyDbImportLoading
+              ? t("settings.verifying")
+              : t("settings.chooseFiles")}
           </button>
         </SettingsRow>
 
         <SettingsRow
           icon={<ShieldCheck size={20} />}
-          tileClassName="border-black bg-slate-300 text-black dark:border-neutral-700 dark:bg-neutral-700 dark:text-white"
-          title={
-            authEnabled ? tr("Authentication on") : tr("Authentication off")
-          }
+          tileClassName="bg-slate-300"
+          title={authEnabled ? t("settings.authOn") : t("settings.authOff")}
           description={
             isManagedAuthMode
-              ? tr("Managed by AUTH_MODE={0}", { 0: authMode })
-              : authEnabled
-                ? user?.role === "ADMIN"
-                  ? tr("Multi-user login enabled")
-                  : tr("Only admins can disable")
-                : tr("Single-user mode")
+              ? t("settings.authManaged", { mode: authMode ?? "" })
+              : authEnabled && user?.role !== "ADMIN"
+                ? t("settings.onlyAdminsCanDisable")
+                : undefined
           }
         >
           <button
@@ -188,29 +178,27 @@ export const AdvancedSettings = ({
           >
             {authToggleLoading
               ? authEnabled
-                ? tr("Disabling…")
-                : tr("Enabling…")
+                ? t("settings.disabling")
+                : t("settings.enabling")
               : authEnabled
-                ? tr("Disable")
-                : tr("Enable")}
+                ? t("settings.disable")
+                : t("settings.enable")}
           </button>
         </SettingsRow>
 
         <SettingsRow
           icon={<Info size={20} />}
-          tileClassName="border-black bg-gray-300 text-black dark:border-neutral-700 dark:bg-neutral-700 dark:text-white"
-          title={tr("Version")}
+          tileClassName="bg-slate-300"
+          title={t("settings.version")}
           description={
             buildLabel ? (
-              <span className="font-bold text-red-500 dark:text-red-400">
-                {tr(buildLabel)}
+              <span className="font-bold text-rose-600 dark:text-rose-400">
+                {buildLabel}
               </span>
             ) : undefined
           }
         >
-          <span className="rounded-full border-2 border-black px-2.5 py-0.5 text-xs font-black dark:border-neutral-600 dark:text-neutral-200">
-            {appVersion}
-          </span>
+          <span className="ui-count">{appVersion}</span>
         </SettingsRow>
       </div>
     </details>

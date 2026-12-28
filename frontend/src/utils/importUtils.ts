@@ -1,6 +1,6 @@
-import { englishTranslation, type Translator } from "../locales";
 import { api } from "../api";
 import { type UploadStatus } from "../context/UploadContext";
+import { translateCurrent as t } from "../i18n";
 import {
   coerceTimestamp,
   createCollectionResolver,
@@ -10,8 +10,8 @@ import {
   makeSvgPreview,
   type LegacyExportDrawing,
 } from "./importHelpers";
-
-export const EXCALIDASH_REQUIRED_MESSAGE = "A .excalidash file is required.";
+import { isDrawingFile, isSceneImageFile } from "./isDrawingFile";
+import { loadSceneFromImage } from "./sceneImage";
 
 export const isExcalidashFile = (file: Pick<File, "name">): boolean =>
   file.name.toLowerCase().endsWith(".excalidash");
@@ -26,14 +26,15 @@ export const importDrawings = async (
     progress: number,
     error?: string,
   ) => void,
-  tr: Translator = englishTranslation,
 ) => {
-  const drawingFiles = files.filter(
-    (f) => f.name.endsWith(".json") || f.name.endsWith(".excalidraw"),
-  );
+  const drawingFiles = files.filter(isDrawingFile);
 
   if (drawingFiles.length === 0) {
-    return { success: 0, failed: 0, errors: [tr("No supported files found.")] };
+    return {
+      success: 0,
+      failed: 0,
+      errors: [t("import.errors.noSupportedFiles")],
+    };
   }
 
   let successCount = 0;
@@ -52,12 +53,13 @@ export const importDrawings = async (
       try {
         if (onProgress) onProgress(fileIndex, "processing", 0);
 
-        const text = await file.text();
-        const parsed = JSON.parse(text) as unknown;
+        const parsed: unknown = isSceneImageFile(file)
+          ? await loadSceneFromImage(file)
+          : JSON.parse(await file.text());
         const extracted = extractDrawingData(parsed);
         if (!extracted)
           throw new Error(
-            tr("Invalid file structure: {0}", { "0": file.name }),
+            t("import.errors.invalidFileStructure", { name: file.name }),
           );
 
         const svg = await makeSvgPreview(
@@ -67,7 +69,7 @@ export const importDrawings = async (
         );
 
         const payload = {
-          name: file.name.replace(/\.(json|excalidraw)$/, ""),
+          name: file.name.replace(/(\.excalidraw)?\.[^.]+$/i, ""),
           elements: extracted.elements,
           appState: extracted.appState,
           files: extracted.files || null,
@@ -102,7 +104,7 @@ export const importDrawings = async (
           err?.response?.data?.message ||
           err?.response?.data?.error ||
           err?.message ||
-          tr("Upload failed");
+          t("import.errors.uploadFailed");
         errors.push(`${file.name}: ${errorMessage}`);
         if (onProgress) onProgress(fileIndex, "error", 0, errorMessage);
       }
@@ -131,7 +133,6 @@ export const importLegacyFiles = async (
     progress: number,
     error?: string,
   ) => void,
-  tr: Translator = englishTranslation,
 ) => {
   const drawingFiles = files.filter(
     (f) =>
@@ -141,7 +142,11 @@ export const importLegacyFiles = async (
   );
 
   if (drawingFiles.length === 0) {
-    return { success: 0, failed: 0, errors: [tr("No supported files found.")] };
+    return {
+      success: 0,
+      failed: 0,
+      errors: [t("import.errors.noSupportedFiles")],
+    };
   }
 
   let successCount = 0;
@@ -163,7 +168,7 @@ export const importLegacyFiles = async (
         if (onProgress) onProgress(fileIndex, "processing", 0);
 
         if (file.name.endsWith(".zip")) {
-          const result = await importLegacyZip(file, targetCollectionId, tr);
+          const result = await importLegacyZip(file, targetCollectionId);
           successCount += result.success;
           failCount += result.failed;
           errors.push(...result.errors);
@@ -187,7 +192,7 @@ export const importLegacyFiles = async (
             : [];
 
           if (drawings.length === 0) {
-            throw new Error(tr("Legacy export JSON contains no drawings."));
+            throw new Error(t("import.errors.legacyNoDrawings"));
           }
 
           for (let i = 0; i < drawings.length; i += 1) {
@@ -196,10 +201,7 @@ export const importLegacyFiles = async (
             if (!extracted) {
               failCount += 1;
               errors.push(
-                tr(
-                  "{0}: drawing {1}: Invalid structure (missing elements/appState)",
-                  { "0": file.name, "1": i + 1 },
-                ),
+                `${file.name}: ${t("import.errors.invalidLegacyDrawing", { number: i + 1 })}`,
               );
               continue;
             }
@@ -234,7 +236,7 @@ export const importLegacyFiles = async (
               name:
                 typeof d.name === "string" && d.name.trim().length > 0
                   ? d.name
-                  : tr("Imported Drawing {0}", { "0": i + 1 }),
+                  : t("import.defaultNameNumbered", { number: i + 1 }),
               elements: extracted.elements,
               appState: extracted.appState,
               files: extracted.files || null,
@@ -275,7 +277,6 @@ export const importLegacyFiles = async (
             targetCollectionId,
             undefined,
             mappedOnProgress,
-            tr,
           );
           successCount += result.success;
           failCount += result.failed;
@@ -283,7 +284,9 @@ export const importLegacyFiles = async (
           return;
         }
 
-        throw new Error(tr("Invalid file structure: {0}", { "0": file.name }));
+        throw new Error(
+          t("import.errors.invalidFileStructure", { name: file.name }),
+        );
       } catch (err: any) {
         console.error(`Failed to import ${file.name}:`, err);
         failCount += 1;
@@ -291,7 +294,7 @@ export const importLegacyFiles = async (
           err?.response?.data?.message ||
           err?.response?.data?.error ||
           err?.message ||
-          tr("Upload failed");
+          t("import.errors.uploadFailed");
         errors.push(`${file.name}: ${errorMessage}`);
         if (onProgress) onProgress(fileIndex, "error", 0, errorMessage);
       }

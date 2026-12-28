@@ -1,4 +1,3 @@
-import { useTranslation } from "../../context/useTranslation";
 import React from "react";
 import { UserPlus } from "lucide-react";
 import { PlayfulSwitch } from "../../components/PlayfulSwitch";
@@ -7,6 +6,8 @@ import {
   SettingsRow,
   SettingsSectionHeader,
 } from "../settings/SettingsRow";
+import { useLocale } from "../../context/useLocale";
+import type { TranslationKey } from "../../i18n";
 
 type AccessControlCardProps = {
   registrationEnabled: boolean | null;
@@ -19,15 +20,13 @@ type AccessControlCardProps = {
   onToggleOidcJitProvisioning: () => void | Promise<void>;
 };
 
-const getRegistrationDescription = (
+const getRegistrationDescriptionKey = (
   registrationEnabled: boolean | null,
   localRegistrationAllowed: boolean,
-) => {
-  if (registrationEnabled === null) return "Loading…";
-  if (!localRegistrationAllowed) return "Managed by OIDC-only mode";
-  return registrationEnabled
-    ? "Anyone can create a local account"
-    : "New local accounts are blocked";
+): TranslationKey | null => {
+  if (registrationEnabled === null) return "admin.access.loading";
+  if (!localRegistrationAllowed) return "admin.access.oidcOnly";
+  return null;
 };
 
 export const AccessControlCard: React.FC<AccessControlCardProps> = ({
@@ -40,25 +39,27 @@ export const AccessControlCard: React.FC<AccessControlCardProps> = ({
   onToggleRegistration,
   onToggleOidcJitProvisioning,
 }) => {
-  const tr = useTranslation();
+  const { t } = useLocale();
+  const registrationDescriptionKey = getRegistrationDescriptionKey(
+    registrationEnabled,
+    localRegistrationAllowed,
+  );
   return (
-    <section className="mb-6">
+    <section className="mb-8">
       <SettingsSectionHeader
         icon={<UserPlus size={20} />}
-        tileClassName="border-black bg-emerald-400 text-black dark:border-neutral-700 dark:bg-emerald-400 dark:text-black"
-        title={tr("Access control")}
-        subtitle={tr("Who can create an account")}
+        tileClassName="bg-emerald-400"
+        title={t("admin.access.title")}
       />
 
       <SettingsCard>
         <SettingsRow
-          title={tr("Local sign-up")}
-          description={tr(
-            getRegistrationDescription(
-              registrationEnabled,
-              localRegistrationAllowed,
-            ),
-          )}
+          title={t("admin.access.localSignup")}
+          description={
+            registrationDescriptionKey
+              ? t(registrationDescriptionKey)
+              : undefined
+          }
         >
           <PlayfulSwitch
             checked={Boolean(registrationEnabled)}
@@ -68,27 +69,27 @@ export const AccessControlCard: React.FC<AccessControlCardProps> = ({
               !localRegistrationAllowed
             }
             onChange={() => void onToggleRegistration()}
-            ariaLabel={tr("Toggle local sign-up")}
+            ariaLabel={t("admin.access.toggleLocalSignup")}
           />
         </SettingsRow>
 
         {oidcEnabled ? (
           <SettingsRow
-            title={tr("{0} auto-provisioning", {
-              0: oidcProviderName || "OIDC",
+            title={t("admin.access.autoProvisioning", {
+              provider: oidcProviderName || "OIDC",
             })}
             description={
               oidcJitProvisioningEnabled
-                ? tr("OIDC users get an account on first sign-in")
-                : tr("Only pre-created users can sign in via OIDC")
+                ? t("admin.access.autoProvisioningOn")
+                : t("admin.access.autoProvisioningOff")
             }
           >
             <PlayfulSwitch
               checked={Boolean(oidcJitProvisioningEnabled)}
               disabled={loading || oidcJitProvisioningEnabled === null}
               onChange={() => void onToggleOidcJitProvisioning()}
-              ariaLabel={tr("Toggle {0} auto-provisioning", {
-                0: oidcProviderName || "OIDC",
+              ariaLabel={t("admin.access.toggleAutoProvisioning", {
+                provider: oidcProviderName || "OIDC",
               })}
             />
           </SettingsRow>

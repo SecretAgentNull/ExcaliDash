@@ -1,25 +1,35 @@
 import { useCallback } from "react";
 import type { RefObject } from "react";
+import type { CommittedScene } from "../../utils/sync";
 import {
   hasRenderableElements,
   isStaleEmptySnapshot,
   isStaleNonRenderableSnapshot,
+  withSavedImageStatus,
 } from "./shared";
 
 type UseEditorSnapshotGuardsParams = {
+  committedScene?: CommittedScene;
   lastPersistedElementsRef: RefObject<readonly any[]>;
   initialSceneElementsRef: RefObject<readonly any[]>;
   latestElementsRef: RefObject<readonly any[]>;
 };
 
 export const useEditorSnapshotGuards = ({
+  committedScene,
   lastPersistedElementsRef,
   initialSceneElementsRef,
   latestElementsRef,
 }: UseEditorSnapshotGuardsParams) => {
   const getRenderableBaselineSnapshot = useCallback((): readonly any[] => {
-    const lastPersistedElements = lastPersistedElementsRef.current ?? [];
-    const initialSceneElements = initialSceneElementsRef.current ?? [];
+    const withoutRemoved = (elements: readonly any[]) =>
+      committedScene?.withoutRemoved(elements) ?? elements;
+    const lastPersistedElements = withoutRemoved(
+      lastPersistedElementsRef.current ?? [],
+    );
+    const initialSceneElements = withoutRemoved(
+      initialSceneElementsRef.current ?? [],
+    );
     const latestElements = latestElementsRef.current ?? [];
     if (hasRenderableElements(lastPersistedElements)) {
       return lastPersistedElements;
@@ -28,7 +38,12 @@ export const useEditorSnapshotGuards = ({
       return initialSceneElements;
     }
     return latestElements;
-  }, [initialSceneElementsRef, lastPersistedElementsRef, latestElementsRef]);
+  }, [
+    committedScene,
+    initialSceneElementsRef,
+    lastPersistedElementsRef,
+    latestElementsRef,
+  ]);
 
   const hasIntentionalDeletionDelta = useCallback(
     (
@@ -114,27 +129,15 @@ export const useEditorSnapshotGuards = ({
     ): readonly any[] => {
       if (!Array.isArray(elements) || elements.length === 0) return elements;
       const fileMap = files || {};
-      let changed = false;
-      const normalized = elements.map((element: any) => {
-        if (
-          !element ||
-          element.type !== "image" ||
-          typeof element.fileId !== "string"
-        ) {
-          return element;
-        }
-        const file = fileMap[element.fileId];
-        const hasImageData =
-          typeof file?.dataURL === "string" &&
-          file.dataURL.startsWith("data:image/") &&
-          file.dataURL.length > 0;
-        if (!hasImageData || element.status === "saved") {
-          return element;
-        }
-        changed = true;
-        return { ...element, status: "saved" };
-      });
-      return changed ? normalized : elements;
+      let normalized: any[] | undefined;
+      for (let i = 0; i < elements.length; i++) {
+        const element = elements[i];
+        const next = withSavedImageStatus(element, fileMap);
+        if (next === element) continue;
+        normalized ??= elements.slice();
+        normalized[i] = next;
+      }
+      return normalized ?? elements;
     },
     [],
   );

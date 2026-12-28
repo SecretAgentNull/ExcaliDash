@@ -1,10 +1,9 @@
-import { useTranslation } from "../context/useTranslation";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Layout } from "../components/Layout";
 import { useAuth } from "../context/AuthContext";
 import * as api from "../api";
-import { Toaster } from "sonner";
+import { AppToaster } from "../components/AppToaster";
 import { getPasswordPolicy } from "../utils/passwordPolicy";
 import { getApiErrorMessage } from "../utils/getApiErrorMessage";
 import { AccessControlCard } from "./admin/AccessControlCard";
@@ -23,14 +22,15 @@ import {
   readImpersonationState,
   USER_KEY,
 } from "../utils/impersonation";
+import { useLocale } from "../context/useLocale";
+import { translateCurrent } from "../i18n";
 export const Admin: React.FC = () => {
-  const tr = useTranslation();
-
   const navigate = useNavigate();
+  const { t } = useLocale();
   const { user: authUser, authEnabled } = useAuth();
   const isSingleUserOwner = authEnabled === false;
   const isAdmin = isSingleUserOwner || authUser?.role === "ADMIN";
-  const passwordPolicy = getPasswordPolicy(undefined, tr);
+  const passwordPolicy = getPasswordPolicy();
   const {
     collections,
     loadCollections,
@@ -68,18 +68,20 @@ export const Admin: React.FC = () => {
       return;
     }
   }, [authEnabled, isAdmin, navigate]);
-  const loadUsers = useCallback(async () => {
+  const loadUsers = async () => {
     setLoadingUsers(true);
     setError("");
     try {
       const response = await api.api.get<{ users: AdminUser[] }>("/auth/users");
       setUsers(response.data.users || []);
     } catch (err: unknown) {
-      setError(getApiErrorMessage(err, tr("Failed to load users")));
+      setError(
+        getApiErrorMessage(err, translateCurrent("admin.errors.loadUsers")),
+      );
     } finally {
       setLoadingUsers(false);
     }
-  }, [tr]);
+  };
   const generateTempPassword = async (target: AdminUser) => {
     setResetPasswordLoadingId(target.id);
     setError("");
@@ -93,12 +95,10 @@ export const Admin: React.FC = () => {
         email: response.data.user?.email || target.email,
         tempPassword: response.data.tempPassword,
       });
-      setSuccess(
-        tr("Temporary password generated for {0}", { 0: target.email }),
-      );
+      setSuccess(t("admin.tempPasswordGenerated", { email: target.email }));
       await loadUsers();
     } catch (err: unknown) {
-      setError(getApiErrorMessage(err, tr("Failed to reset password")));
+      setError(getApiErrorMessage(err, t("auth.mustReset.failed")));
     } finally {
       setResetPasswordLoadingId(null);
     }
@@ -108,14 +108,7 @@ export const Admin: React.FC = () => {
     void loadCollections();
     void loadUsers();
     void loadAccessControl();
-  }, [
-    authEnabled,
-    isAdmin,
-    loadAccessControl,
-    loadCollections,
-    loadUsers,
-    navigate,
-  ]);
+  }, [authEnabled, isAdmin, loadAccessControl, loadCollections, navigate]);
   const handleCreateUser = async (
     payload: CreateUserInput,
   ): Promise<boolean> => {
@@ -131,11 +124,11 @@ export const Admin: React.FC = () => {
           a.createdAt.localeCompare(b.createdAt),
         ),
       );
-      setSuccess(tr("User created"));
+      setSuccess(t("admin.userCreated"));
       setCreateOpen(false);
       return true;
     } catch (err: unknown) {
-      setError(getApiErrorMessage(err, tr("Failed to create user")));
+      setError(getApiErrorMessage(err, t("admin.errors.createUser")));
       return false;
     }
   };
@@ -158,21 +151,21 @@ export const Admin: React.FC = () => {
       setUsers((prev) =>
         prev.map((u) => (u.id === id ? response.data.user : u)),
       );
-      setSuccess(tr("User updated"));
+      setSuccess(t("admin.userUpdated"));
     } catch (err: unknown) {
-      setError(getApiErrorMessage(err, tr("Failed to update user")));
+      setError(getApiErrorMessage(err, t("admin.errors.updateUser")));
     }
   };
   const startImpersonation = async (target: AdminUser) => {
     setError("");
     setSuccess("");
     if (readImpersonationState()) {
-      setError(tr("Stop the current impersonation before starting a new one."));
+      setError(t("admin.errors.stopCurrentImpersonation"));
       return;
     }
     const originalUser = localStorage.getItem(USER_KEY);
     if (!originalUser) {
-      setError(tr("Missing current session user state."));
+      setError(t("admin.errors.missingSession"));
       return;
     }
     try {
@@ -184,7 +177,7 @@ export const Admin: React.FC = () => {
         impersonator: {
           id: authUser?.id || "unknown",
           email: authUser?.email || "unknown",
-          name: authUser?.name || tr("Unknown Admin"),
+          name: authUser?.name || t("admin.unknownAdmin"),
         },
         target: {
           id: response.data.user.id,
@@ -197,15 +190,15 @@ export const Admin: React.FC = () => {
       localStorage.setItem(USER_KEY, JSON.stringify(response.data.user));
       window.location.href = "/";
     } catch (err: unknown) {
-      setError(getApiErrorMessage(err, tr("Failed to impersonate user")));
+      setError(getApiErrorMessage(err, t("admin.errors.impersonate")));
     }
   };
   if (authEnabled === null) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         {" "}
-        <div className="text-gray-600 dark:text-gray-400">
-          {tr("Loading...")}
+        <div className="text-slate-600 dark:text-neutral-400">
+          {t("common.loading")}
         </div>{" "}
       </div>
     );
@@ -302,10 +295,7 @@ export const Admin: React.FC = () => {
           />
         ) : null}
       </div>{" "}
-      <Toaster
-        containerAriaLabel={tr("Notifications")}
-        position="bottom-center"
-      />{" "}
+      <AppToaster />{" "}
     </Layout>
   );
 };

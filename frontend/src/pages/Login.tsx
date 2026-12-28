@@ -1,4 +1,3 @@
-import { useTranslation } from "../context/useTranslation";
 import React, { useEffect, useState } from "react";
 import { useNavigate, Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
@@ -14,10 +13,9 @@ import {
   clearOidcAutoLoginSuppression,
   isOidcAutoLoginSuppressed,
 } from "../utils/oidcLogout";
+import { useLocale } from "../context/useLocale";
 
 export const Login: React.FC = () => {
-  const tr = useTranslation();
-
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -40,6 +38,7 @@ export const Login: React.FC = () => {
     loading: authLoading,
     user,
   } = useAuth();
+  const { t } = useLocale();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const queryMustReset = searchParams.get("mustReset") === "1";
@@ -47,12 +46,12 @@ export const Login: React.FC = () => {
   const oidcErrorMessage = searchParams.get("oidcErrorMessage");
   const oidcReturnTo = searchParams.get("returnTo") || "/";
   const mustReset = Boolean(user?.mustResetPassword) || queryMustReset;
-  const passwordPolicy = getPasswordPolicy(undefined, tr);
+  const passwordPolicy = getPasswordPolicy();
 
   useEffect(() => {
     if (!oidcErrorCode) return;
-    setError(oidcErrorMessage || tr("OIDC sign-in failed"));
-  }, [tr, oidcErrorCode, oidcErrorMessage]);
+    setError(oidcErrorMessage || t("auth.login.oidcFailed"));
+  }, [oidcErrorCode, oidcErrorMessage, t]);
 
   useEffect(() => {
     if (authStatusError) return;
@@ -98,7 +97,6 @@ export const Login: React.FC = () => {
       <AuthStatusErrorPanel
         message={authStatusError}
         onRetry={retryAuthStatus}
-        fullScreen
       />
     );
   }
@@ -121,7 +119,7 @@ export const Login: React.FC = () => {
       navigate("/");
     } catch (err: unknown) {
       const message =
-        err instanceof Error ? err.message : tr("Failed to login");
+        err instanceof Error ? err.message : t("auth.login.failed");
       setError(message);
     } finally {
       setLoading(false);
@@ -133,16 +131,16 @@ export const Login: React.FC = () => {
     setError("");
 
     if (!newPassword || !confirmNewPassword) {
-      setError(tr("Please enter and confirm a new password"));
+      setError(t("auth.mustReset.enterAndConfirm"));
       return;
     }
-    const passwordError = validatePassword(newPassword, passwordPolicy, tr);
+    const passwordError = validatePassword(newPassword, passwordPolicy);
     if (passwordError) {
       setError(passwordError);
       return;
     }
     if (newPassword !== confirmNewPassword) {
-      setError(tr("New passwords do not match"));
+      setError(t("password.newPasswordsMismatch"));
       return;
     }
 
@@ -162,7 +160,7 @@ export const Login: React.FC = () => {
 
       window.location.href = "/";
     } catch (err: unknown) {
-      let message = tr("Failed to reset password");
+      let message = t("auth.mustReset.failed");
       if (api.isAxiosError(err)) {
         message =
           err.response?.data?.message || err.response?.data?.error || message;
@@ -180,22 +178,22 @@ export const Login: React.FC = () => {
           <Logo className="mx-auto h-12 w-auto" />
           <h2 className="auth-heading">
             {mustReset
-              ? tr("Reset your password")
+              ? t("auth.mustReset.title")
               : oidcEnforced
-                ? tr("Sign in with {0}", { 0: oidcProvider || "OIDC" })
-                : tr("Sign in to your account")}
+                ? t("auth.login.signInWith", {
+                    provider: oidcProvider || "OIDC",
+                  })
+                : t("auth.login.title")}
           </h2>
           {!mustReset && !oidcEnforced && registrationEnabled ? (
-            <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
-              {tr("Or")}{" "}
+            <p className="auth-subtitle">
+              {t("auth.login.or")}{" "}
               <Link to="/register" className="ui-link">
-                {tr("create a new account")}{" "}
+                {t("auth.login.createAccountLink")}
               </Link>
             </p>
           ) : mustReset ? (
-            <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
-              {tr("Choose a new password to continue.")}{" "}
-            </p>
+            <p className="auth-subtitle">{t("auth.mustReset.subtitle")}</p>
           ) : null}
         </div>
         <form
@@ -204,7 +202,7 @@ export const Login: React.FC = () => {
         >
           {error && (
             <div className="ui-alert-error">
-              <div>{tr(error)}</div>
+              <div>{error}</div>
             </div>
           )}
           {oidcEnforced && !mustReset ? (
@@ -217,17 +215,17 @@ export const Login: React.FC = () => {
                 }}
                 className="ui-button-primary w-full"
               >
-                {tr("Continue with")} {oidcProvider || "OIDC"}
+                {t("auth.continueWith", { provider: oidcProvider || "OIDC" })}
               </button>
             </div>
           ) : (
             <>
-              <div className="space-y-3">
+              <div className="space-y-4">
                 {!mustReset ? (
                   <>
                     <div>
                       <label htmlFor="email" className="sr-only">
-                        {tr("Email address")}{" "}
+                        {t("auth.emailAddress")}
                       </label>
                       <input
                         id="email"
@@ -236,14 +234,14 @@ export const Login: React.FC = () => {
                         autoComplete="email"
                         required
                         className="ui-input block w-full"
-                        placeholder={tr("Email address")}
+                        placeholder={t("auth.emailAddress")}
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                       />
                     </div>
                     <div>
                       <label htmlFor="password" className="sr-only">
-                        {tr("Password")}{" "}
+                        {t("auth.password")}
                       </label>
                       <PasswordInput
                         id="password"
@@ -251,7 +249,7 @@ export const Login: React.FC = () => {
                         autoComplete="current-password"
                         required
                         className="ui-input block w-full"
-                        placeholder={tr("Password")}
+                        placeholder={t("auth.password")}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                       />
@@ -261,7 +259,7 @@ export const Login: React.FC = () => {
                   <>
                     <div>
                       <label htmlFor="newPassword" className="sr-only">
-                        {tr("New password")}{" "}
+                        {t("password.newPassword")}
                       </label>
                       <PasswordInput
                         id="newPassword"
@@ -272,14 +270,14 @@ export const Login: React.FC = () => {
                         maxLength={passwordPolicy.maxLength}
                         pattern={passwordPolicy.patternHtml}
                         className="ui-input block w-full"
-                        placeholder={tr("New password")}
+                        placeholder={t("password.newPassword")}
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
                       />
                     </div>
                     <div>
                       <label htmlFor="confirmNewPassword" className="sr-only">
-                        {tr("Confirm new password")}{" "}
+                        {t("password.confirmNewPassword")}
                       </label>
                       <PasswordInput
                         id="confirmNewPassword"
@@ -289,7 +287,7 @@ export const Login: React.FC = () => {
                         minLength={passwordPolicy.minLength}
                         maxLength={passwordPolicy.maxLength}
                         className="ui-input block w-full"
-                        placeholder={tr("Confirm new password")}
+                        placeholder={t("password.confirmNewPassword")}
                         value={confirmNewPassword}
                         onChange={(e) => setConfirmNewPassword(e.target.value)}
                       />
@@ -305,7 +303,7 @@ export const Login: React.FC = () => {
                 <PasswordRequirements
                   password={newPassword}
                   policy={passwordPolicy}
-                  className="text-gray-600 dark:text-gray-400"
+                  className="text-slate-600 dark:text-neutral-400"
                 />
               )}
             </>
@@ -314,7 +312,7 @@ export const Login: React.FC = () => {
           {!mustReset && !oidcEnforced && (
             <div className="flex justify-end">
               <Link to="/reset-password" className="ui-link text-sm">
-                {tr("Forgot your password?")}{" "}
+                {t("auth.login.forgotPassword")}
               </Link>
             </div>
           )}
@@ -328,11 +326,11 @@ export const Login: React.FC = () => {
               >
                 {mustReset
                   ? loading
-                    ? tr("Updating...")
-                    : tr("Set new password")
+                    ? t("common.updating")
+                    : t("auth.mustReset.submit")
                   : loading
-                    ? tr("Signing in...")
-                    : tr("Sign in")}
+                    ? t("auth.login.signingIn")
+                    : t("auth.login.signIn")}
               </button>
             </div>
           )}
@@ -347,27 +345,27 @@ export const Login: React.FC = () => {
                 }}
                 className="ui-button-secondary w-full"
               >
-                {tr("Continue with")} {oidcProvider || "OIDC"}
-              </button>
-            </div>
-          )}
-
-          {mustReset && (
-            <div className="text-center">
-              <button
-                type="button"
-                onClick={() => {
-                  setNewPassword("");
-                  setConfirmNewPassword("");
-                  logout();
-                }}
-                className="ui-link text-sm"
-              >
-                {tr("Sign in as a different user")}{" "}
+                {t("auth.continueWith", { provider: oidcProvider || "OIDC" })}
               </button>
             </div>
           )}
         </form>
+
+        {mustReset && (
+          <div className="text-center">
+            <button
+              type="button"
+              onClick={() => {
+                setNewPassword("");
+                setConfirmNewPassword("");
+                logout();
+              }}
+              className="ui-link text-sm"
+            >
+              {t("auth.mustReset.signInAsDifferentUser")}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -1,8 +1,9 @@
-import { useTranslation } from "../../context/useTranslation";
 import React from "react";
 import { Eye, Globe, Lock, Pencil } from "lucide-react";
 import * as api from "../../api";
 import { PlayfulSelect } from "../PlayfulSelect";
+import { useLocale } from "../../context/useLocale";
+
 type Props = {
   activeLink: api.DrawingLinkShareRow | null;
   linkPermission: "view" | "edit";
@@ -16,17 +17,15 @@ export const GeneralAccessSection: React.FC<Props> = ({
   handleUpdateLink,
   handleRevokeLink,
 }) => {
-  const tr = useTranslation();
+  const { t } = useLocale();
   return (
     <section className="border-t-2 border-slate-100 pt-4 dark:border-neutral-800">
-      <h3 className="mb-3 text-xs font-semibold text-slate-400 dark:text-neutral-500">
-        {tr("General access")}{" "}
-      </h3>
+      <h3 className="ui-field-label mb-2">{t("editor.share.generalAccess")}</h3>
 
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0 flex-1">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 flex-1 max-sm:basis-full">
           <PlayfulSelect
-            ariaLabel={tr("Link access")}
+            ariaLabel={t("editor.share.linkAccess")}
             portal
             value={activeLink ? "anyone" : "restricted"}
             onChange={(value) => {
@@ -35,47 +34,48 @@ export const GeneralAccessSection: React.FC<Props> = ({
             }}
             options={[
               {
-                label: tr("Restricted"),
+                label: t("editor.share.restricted"),
                 value: "restricted",
                 icon: <Lock size={14} />,
               },
               {
-                label: tr("Anyone with the link"),
+                label: t("editor.share.anyoneWithLink"),
                 value: "anyone",
                 icon: <Globe size={14} />,
               },
             ]}
-            variant="playful"
             showCheck={false}
-            buttonClassName="py-2 px-3 text-sm font-semibold"
+            className="max-sm:w-full"
           />
         </div>
 
         {activeLink && (
-          <div className="flex items-center gap-2 shrink-0 animate-in fade-in duration-150">
+          <div className="flex shrink-0 items-center gap-2 animate-in fade-in duration-150 max-sm:ml-auto">
             <PlayfulSelect
-              ariaLabel={tr("Link permission")}
+              ariaLabel={t("editor.share.linkPermission")}
               portal
               value={linkPermission}
               onChange={(value) => handleUpdateLink(value as "view" | "edit")}
               options={[
-                { label: tr("Viewer"), value: "view", icon: <Eye size={14} /> },
                 {
-                  label: tr("Editor"),
+                  label: t("sidebar.viewer"),
+                  value: "view",
+                  icon: <Eye size={14} />,
+                },
+                {
+                  label: t("sidebar.editor"),
                   value: "edit",
                   icon: <Pencil size={14} />,
                 },
               ]}
-              variant="playful"
-              className="w-32"
-              buttonClassName="w-full justify-between py-2 px-3 text-sm font-semibold"
+              align="right"
             />
           </div>
         )}
       </div>
       {activeLink && (
         <p className="mt-2 text-xs text-slate-500 dark:text-neutral-400">
-          {tr("Link does not expire")}
+          {t("editor.share.linkDoesNotExpire")}
         </p>
       )}
     </section>

@@ -1,13 +1,14 @@
-import { useTranslation } from "./useTranslation";
 import React, {
   createContext,
   useContext,
   useState,
   useCallback,
+  useMemo,
   type ReactNode,
 } from "react";
-import { importDrawings } from "../utils/importUtils";
+import { isDrawingFile } from "../utils/isDrawingFile";
 import { uuidv4 } from "../utils/uuid";
+import { translateCurrent } from "../i18n";
 
 export type UploadStatus =
   "pending" | "uploading" | "processing" | "success" | "error";
@@ -33,6 +34,16 @@ interface UploadContextType {
 }
 
 const UploadContext = createContext<UploadContextType | undefined>(undefined);
+const UploadFilesContext = createContext<
+  UploadContextType["uploadFiles"] | undefined
+>(undefined);
+
+export const useUploadFiles = () => {
+  const uploadFiles = useContext(UploadFilesContext);
+  if (!uploadFiles)
+    throw new Error("useUploadFiles must be used within an UploadProvider");
+  return uploadFiles;
+};
 
 export const useUpload = () => {
   const context = useContext(UploadContext);
@@ -45,8 +56,6 @@ export const useUpload = () => {
 export const UploadProvider: React.FC<{ children: ReactNode }> = ({
   children,
 }) => {
-  const tr = useTranslation();
-
   const [tasks, setTasks] = useState<UploadTask[]>([]);
 
   const isUploading = tasks.some(
@@ -78,9 +87,7 @@ export const UploadProvider: React.FC<{ children: ReactNode }> = ({
 
   const uploadFiles = useCallback(
     async (files: File[], targetCollectionId: string | null) => {
-      const supportedFiles = files.filter(
-        (f) => f.name.endsWith(".json") || f.name.endsWith(".excalidraw"),
-      );
+      const supportedFiles = files.filter(isDrawingFile);
       const unsupportedFiles = files.filter((f) => !supportedFiles.includes(f));
 
       const unsupportedTasks: UploadTask[] = unsupportedFiles.map((f) => ({
@@ -88,7 +95,7 @@ export const UploadProvider: React.FC<{ children: ReactNode }> = ({
         fileName: f.name,
         status: "error",
         progress: 0,
-        error: tr("Unsupported file type"),
+        error: translateCurrent("upload.errors.unsupportedFileType"),
       }));
 
       const supportedTasks: UploadTask[] = supportedFiles.map((f) => ({
@@ -121,12 +128,12 @@ export const UploadProvider: React.FC<{ children: ReactNode }> = ({
 
       try {
         if (supportedFiles.length === 0) return;
+        const { importDrawings } = await import("../utils/importUtils");
         await importDrawings(
           supportedFiles,
           targetCollectionId,
           undefined,
           handleProgress,
-          tr,
         );
       } catch (e) {
         console.error("Global upload error", e);
@@ -134,27 +141,36 @@ export const UploadProvider: React.FC<{ children: ReactNode }> = ({
           if (t.status !== "error") {
             updateTask(t.id, {
               status: "error",
-              error: tr("Upload failed unexpectedly"),
+              error: translateCurrent("upload.errors.unexpected"),
             });
           }
         });
       }
     },
-    [tr, updateTask],
+    [updateTask],
   );
 
+  const value = useMemo(
+    () => ({
+      tasks,
+      uploadFiles,
+      clearCompleted,
+      clearSuccessful,
+      removeTask,
+      isUploading,
+    }),
+    [
+      tasks,
+      uploadFiles,
+      clearCompleted,
+      clearSuccessful,
+      removeTask,
+      isUploading,
+    ],
+  );
   return (
-    <UploadContext.Provider
-      value={{
-        tasks,
-        uploadFiles,
-        clearCompleted,
-        clearSuccessful,
-        removeTask,
-        isUploading,
-      }}
-    >
-      {children}
-    </UploadContext.Provider>
+    <UploadFilesContext.Provider value={uploadFiles}>
+      <UploadContext.Provider value={value}>{children}</UploadContext.Provider>
+    </UploadFilesContext.Provider>
   );
 };

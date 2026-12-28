@@ -1,4 +1,3 @@
-import { useAppLocale, useTranslation } from "../../context/useTranslation";
 import React, { useEffect, useState } from "react";
 import { Copy, KeyRound, Trash2 } from "lucide-react";
 import * as api from "../../api";
@@ -10,6 +9,16 @@ import {
   settingsButtonClass,
   settingsSelectClass,
 } from "../settings/SettingsRow";
+import { useLocale } from "../../context/useLocale";
+import type { Locale, TranslationKey } from "../../i18n";
+import { formatDateTime } from "../../i18n/format";
+
+const API_KEY_SCOPE_LABELS: Record<string, TranslationKey> = {
+  "drawings:read": "apiKeys.scope.drawingsRead",
+  "drawings:write": "apiKeys.scope.drawingsWrite",
+  "collections:read": "apiKeys.scope.collectionsRead",
+  "collections:write": "apiKeys.scope.collectionsWrite",
+};
 
 const createButtonClass = "ui-button-primary";
 
@@ -21,25 +30,24 @@ const getApiErrorMessage = (err: unknown, fallback: string) => {
   return fallback;
 };
 
+const formatApiKeyDate = (
+  value: string | null,
+  locale: Locale,
+  never: string,
+) => {
+  if (!value) return never;
+  return formatDateTime(value, locale);
+};
+
 type Props = {
   disabled: boolean;
   onSuccess: (message: string) => void;
 };
 
 export const ApiKeysCard: React.FC<Props> = ({ disabled, onSuccess }) => {
-  const tr = useTranslation();
-  const locale = useAppLocale();
-  const formatApiKeyDate = (value: string | null) => {
-    if (!value) return tr("Never");
-    return new Date(value).toLocaleString(locale);
-  };
-  const API_KEY_SCOPE_LABELS: Record<string, string> = {
-    "drawings:read": tr("Read drawings"),
-    "drawings:write": tr("Write drawings"),
-    "collections:read": tr("Read collections"),
-    "collections:write": tr("Write collections"),
-  };
-
+  const { locale, t } = useLocale();
+  const formatDate = (value: string | null) =>
+    formatApiKeyDate(value, locale, t("apiKeys.never"));
   const [apiKeys, setApiKeys] = useState<api.ApiKeyMetadata[]>([]);
   const [apiKeysLoading, setApiKeysLoading] = useState(false);
   const [apiKeyName, setApiKeyName] = useState("");
@@ -69,21 +77,21 @@ export const ApiKeysCard: React.FC<Props> = ({ disabled, onSuccess }) => {
       try {
         setApiKeys(await api.listApiKeys());
       } catch (err: unknown) {
-        setError(getApiErrorMessage(err, tr("Failed to load API keys")));
+        setError(getApiErrorMessage(err, t("apiKeys.errors.load")));
       } finally {
         setApiKeysLoading(false);
       }
     };
 
     void fetchApiKeys();
-  }, [tr, disabled]);
+  }, [disabled, t]);
 
   const handleCreateApiKey = async () => {
     if (disabled || apiKeysLoading) return;
     const trimmedName = apiKeyName.trim();
-    if (!trimmedName) return setError(tr("API key name is required"));
+    if (!trimmedName) return setError(t("apiKeys.errors.nameRequired"));
     if (selectedScopes.length === 0)
-      return setError(tr("Select at least one API key scope"));
+      return setError(t("apiKeys.errors.scopeRequired"));
 
     setActionLoading(true);
     setError("");
@@ -96,11 +104,9 @@ export const ApiKeysCard: React.FC<Props> = ({ disabled, onSuccess }) => {
       setGeneratedToken(response.token);
       setGeneratedTokenName(response.apiKey.name);
       setCopiedToken(false);
-      onSuccess(
-        tr("API key created. Copy the token now; it will not be shown again."),
-      );
+      onSuccess(t("apiKeys.created"));
     } catch (err: unknown) {
-      setError(getApiErrorMessage(err, tr("Failed to create API key")));
+      setError(getApiErrorMessage(err, t("apiKeys.errors.create")));
     } finally {
       setActionLoading(false);
     }
@@ -123,10 +129,10 @@ export const ApiKeysCard: React.FC<Props> = ({ disabled, onSuccess }) => {
         document.body.removeChild(textarea);
       }
       setCopiedToken(true);
-      onSuccess(tr("API key token copied to clipboard"));
+      onSuccess(t("apiKeys.tokenCopied"));
       window.setTimeout(() => setCopiedToken(false), 1500);
     } catch {
-      setError(tr("Failed to copy token. Select and copy it manually."));
+      setError(t("apiKeys.errors.copy"));
     }
   };
 
@@ -137,7 +143,7 @@ export const ApiKeysCard: React.FC<Props> = ({ disabled, onSuccess }) => {
     setSelectedScopes(
       api.API_KEY_SCOPES.filter((value) => next.includes(value)),
     );
-    setError(next.length === 0 ? tr("Select at least one API key scope") : "");
+    setError(next.length === 0 ? t("apiKeys.errors.scopeRequired") : "");
   };
 
   const handleRevokeApiKey = async (id: string) => {
@@ -152,9 +158,9 @@ export const ApiKeysCard: React.FC<Props> = ({ disabled, onSuccess }) => {
           apiKey.id === id ? { ...apiKey, revokedAt } : apiKey,
         ),
       );
-      onSuccess(tr("API key revoked"));
+      onSuccess(t("apiKeys.revoked"));
     } catch (err: unknown) {
-      setError(getApiErrorMessage(err, tr("Failed to revoke API key")));
+      setError(getApiErrorMessage(err, t("apiKeys.errors.revoke")));
     } finally {
       setActionLoading(false);
       setApiKeyToRevoke(null);
@@ -165,64 +171,46 @@ export const ApiKeysCard: React.FC<Props> = ({ disabled, onSuccess }) => {
     <section>
       <SettingsSectionHeader
         icon={<KeyRound size={20} />}
-        tileClassName="border-black bg-emerald-400 text-black dark:border-neutral-700 dark:bg-emerald-400 dark:text-black"
-        title={tr("API Keys")}
-        subtitle={tr("Tokens for apps and scripts")}
+        tileClassName="bg-emerald-400"
+        title={t("apiKeys.title")}
       />
 
       {disabled ? (
-        <div className="p-3.5 bg-amber-50 dark:bg-amber-950 border-2 border-amber-200 dark:border-amber-800 rounded-xl">
-          <p className="text-amber-900 dark:text-amber-200 font-bold">
-            {tr(
-              "API key management is unavailable until you reset your password.",
-            )}{" "}
-          </p>
-          <p className="text-xs text-amber-800 dark:text-amber-200 font-medium mt-0.5">
-            {tr(
-              "Change your password in Profile, then return here to create and manage API keys.",
-            )}{" "}
-          </p>
+        <div className="ui-alert-warning">
+          <p className="font-bold">{t("apiKeys.unavailable")}</p>
         </div>
       ) : (
         <>
-          {error && (
-            <div className="mb-3 p-3.5 bg-red-50 dark:bg-red-950 border-2 border-red-200 dark:border-red-800 rounded-xl">
-              <p className="text-red-800 dark:text-red-200 font-medium">
-                {tr(error)}
-              </p>
-            </div>
-          )}
+          {error && <div className="ui-alert-error mb-3">{error}</div>}
           <SettingsCard>
             {generatedToken && (
               <div
-                className="border-l-4 border-amber-500 bg-slate-50 px-4 py-3.5 dark:bg-neutral-800 sm:px-5"
+                className="bg-amber-50 px-4 py-3.5 dark:bg-amber-950 sm:px-5"
                 aria-live="polite"
               >
                 <p className="text-slate-900 dark:text-white font-bold">
-                  {tr(
-                    "Copy this token now. You will not be able to see it again.",
-                  )}{" "}
+                  {t("apiKeys.copyNow")}
                 </p>
-                <p className="text-xs text-slate-600 dark:text-neutral-300 font-medium mt-0.5">
-                  {tr("New API key:")} {generatedTokenName}
+                <p className="mt-0.5 text-xs font-medium text-slate-600 dark:text-neutral-300">
+                  {t("apiKeys.newKey", { name: generatedTokenName })}
                 </p>
                 <div className="mt-3 flex flex-col sm:flex-row gap-2">
                   <input
-                    aria-label={tr("Generated API token for {0}", {
-                      0: generatedTokenName,
+                    aria-label={t("apiKeys.generatedToken", {
+                      name: generatedTokenName,
                     })}
                     value={generatedToken}
                     readOnly
-                    className={`${settingsSelectClass} flex-1 text-xs font-semibold tracking-tight`}
+                    className={`${settingsSelectClass} min-w-0 sm:flex-1 text-xs font-semibold`}
                     onFocus={(event) => event.target.select()}
                   />
                   <button
                     onClick={() => void handleCopyGeneratedToken()}
-                    aria-label={tr("Copy generated API token")}
+                    aria-label={t("apiKeys.copyGeneratedToken")}
                     className="ui-button-primary"
                   >
                     <Copy size={14} />
-                    {copiedToken ? tr("Copied") : tr("Copy")}
+                    {copiedToken ? t("common.copied") : t("common.copy")}
                   </button>
                   <button
                     onClick={() => {
@@ -232,24 +220,21 @@ export const ApiKeysCard: React.FC<Props> = ({ disabled, onSuccess }) => {
                     }}
                     className={settingsButtonClass}
                   >
-                    {tr("Done")}{" "}
+                    {t("common.done")}
                   </button>
                 </div>
               </div>
             )}
 
             <div className="px-4 py-3.5 sm:px-5">
-              <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
-                <div className="min-w-0 flex-1 basis-40">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="min-w-0 flex-1 max-sm:basis-full">
                   <label
                     htmlFor="apiKeyName"
                     className="block text-sm font-bold text-slate-900 dark:text-white sm:text-base"
                   >
-                    {tr("API Key Name")}{" "}
+                    {t("apiKeys.nameLabel")}
                   </label>
-                  <p className="mt-0.5 text-xs font-medium text-slate-500 dark:text-neutral-400">
-                    {tr("Example: Backup script")}{" "}
-                  </p>
                 </div>
                 <input
                   id="apiKeyName"
@@ -257,8 +242,8 @@ export const ApiKeysCard: React.FC<Props> = ({ disabled, onSuccess }) => {
                   value={apiKeyName}
                   onChange={(event) => setApiKeyName(event.target.value)}
                   maxLength={100}
-                  className={`${settingsSelectClass} ml-auto w-48`}
-                  placeholder={tr("Key name")}
+                  className={`${settingsSelectClass} min-w-0 max-sm:flex-1 sm:w-48`}
+                  placeholder={t("apiKeys.namePlaceholder")}
                 />
                 <button
                   onClick={() => void handleCreateApiKey()}
@@ -270,18 +255,18 @@ export const ApiKeysCard: React.FC<Props> = ({ disabled, onSuccess }) => {
                   }
                   className={createButtonClass}
                 >
-                  {actionLoading ? tr("Creating...") : tr("Create API Key")}
+                  {actionLoading ? t("apiKeys.creating") : t("apiKeys.create")}
                 </button>
               </div>
               <fieldset className="mt-3">
-                <legend className="text-xs font-semibold text-slate-500 dark:text-neutral-400">
-                  {tr("Scopes")}{" "}
+                <legend className="ui-field-label">
+                  {t("apiKeys.scopes")}
                 </legend>
                 <div className="mt-1.5 flex flex-wrap gap-2">
                   {api.API_KEY_SCOPES.map((scope) => (
                     <label
                       key={scope}
-                      className="flex items-center gap-2 rounded-lg border-2 border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
+                      className="flex items-center gap-2 rounded-lg border-2 border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
                     >
                       <input
                         type="checkbox"
@@ -289,9 +274,13 @@ export const ApiKeysCard: React.FC<Props> = ({ disabled, onSuccess }) => {
                         onChange={(event) =>
                           handleApiKeyScopeChange(scope, event.target.checked)
                         }
-                        className="h-3.5 w-3.5 accent-emerald-600"
+                        className="ui-checkbox"
                       />
-                      <span>{API_KEY_SCOPE_LABELS[scope]}</span>
+                      <span>
+                        {API_KEY_SCOPE_LABELS[scope]
+                          ? t(API_KEY_SCOPE_LABELS[scope])
+                          : scope}
+                      </span>
                     </label>
                   ))}
                 </div>
@@ -300,11 +289,11 @@ export const ApiKeysCard: React.FC<Props> = ({ disabled, onSuccess }) => {
 
             {apiKeysLoading ? (
               <p className="px-4 py-3.5 text-sm text-slate-600 dark:text-neutral-400 font-medium sm:px-5">
-                {tr("Loading API keys...")}{" "}
+                {t("apiKeys.loading")}
               </p>
             ) : apiKeys.length === 0 ? (
               <p className="px-4 py-3.5 text-sm text-slate-600 dark:text-neutral-400 font-medium sm:px-5">
-                {tr("No API keys have been created yet.")}{" "}
+                {t("apiKeys.empty")}
               </p>
             ) : (
               <>
@@ -314,29 +303,27 @@ export const ApiKeysCard: React.FC<Props> = ({ disabled, onSuccess }) => {
                     const revoked = Boolean(apiKey.revokedAt);
                     return (
                       <div key={apiKey.id} className="px-4 py-3.5 sm:px-5">
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                          <div className="min-w-0 flex-1 basis-40">
-                            <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+                          <div className="min-w-0 flex-1 basis-32">
+                            <div className="flex min-h-10 flex-wrap items-center gap-2">
                               <h3 className="text-sm font-bold text-slate-900 dark:text-white break-words sm:text-base">
                                 {apiKey.name}
                               </h3>
                               <span
-                                className={
-                                  revoked
-                                    ? "rounded-full border-2 border-black bg-rose-400 px-2 py-0.5 text-[11px] font-bold text-black dark:border-neutral-700 dark:bg-rose-400 dark:text-black"
-                                    : "rounded-full border-2 border-black bg-emerald-400 px-2 py-0.5 text-[11px] font-bold text-black dark:border-neutral-700 dark:bg-emerald-400 dark:text-black"
-                                }
+                                className={`ui-tag ${revoked ? "ui-tag-danger" : "ui-tag-success"}`}
                               >
-                                {revoked ? tr("Revoked") : tr("Active")}
+                                {revoked
+                                  ? t("apiKeys.status.revoked")
+                                  : t("apiKeys.status.active")}
                               </span>
                               <InfoPopover
-                                label={tr("Details for API key {0}", {
-                                  0: apiKey.name,
+                                label={t("apiKeys.details", {
+                                  name: apiKey.name,
                                 })}
                               >
                                 <p>
                                   <span className="font-bold text-slate-900 dark:text-white">
-                                    {tr("Prefix")}{" "}
+                                    {t("apiKeys.prefix")}
                                   </span>
                                   <span className="ml-2 text-slate-500 dark:text-neutral-400">
                                     {apiKey.prefix}
@@ -344,26 +331,29 @@ export const ApiKeysCard: React.FC<Props> = ({ disabled, onSuccess }) => {
                                 </p>
                                 <p>
                                   <span className="font-bold text-slate-900 dark:text-white">
-                                    {tr("Scopes")}{" "}
+                                    {t("apiKeys.scopes")}
                                   </span>
                                   <span className="ml-2 text-slate-500 dark:text-neutral-400">
                                     {apiKey.scopes.length > 0
                                       ? apiKey.scopes.join(", ")
-                                      : tr("None")}
+                                      : t("apiKeys.none")}
                                   </span>
                                 </p>
                                 <p className="text-slate-500 dark:text-neutral-400">
-                                  {tr("Created")}{" "}
-                                  {formatApiKeyDate(apiKey.createdAt)}
+                                  {t("apiKeys.createdAt", {
+                                    date: formatDate(apiKey.createdAt),
+                                  })}
                                 </p>
                                 <p className="text-slate-500 dark:text-neutral-400">
-                                  {tr("Last used")}{" "}
-                                  {formatApiKeyDate(apiKey.lastUsedAt)}
+                                  {t("apiKeys.lastUsedAt", {
+                                    date: formatDate(apiKey.lastUsedAt),
+                                  })}
                                 </p>
                                 {revoked ? (
                                   <p className="text-slate-500 dark:text-neutral-400">
-                                    {tr("Revoked")}{" "}
-                                    {formatApiKeyDate(apiKey.revokedAt)}
+                                    {t("apiKeys.revokedAt", {
+                                      date: formatDate(apiKey.revokedAt),
+                                    })}
                                   </p>
                                 ) : null}
                               </InfoPopover>
@@ -374,12 +364,12 @@ export const ApiKeysCard: React.FC<Props> = ({ disabled, onSuccess }) => {
                               onClick={() => setApiKeyToRevoke(apiKey)}
                               disabled={actionLoading}
                               className="ui-button-secondary ml-auto text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/30"
-                              aria-label={tr("Revoke API key {0}", {
-                                0: apiKey.name,
+                              aria-label={t("apiKeys.revokeKey", {
+                                name: apiKey.name,
                               })}
                             >
                               <Trash2 size={14} />
-                              {tr("Revoke")}{" "}
+                              {t("apiKeys.revoke")}
                             </button>
                           ) : null}
                         </div>
@@ -394,8 +384,8 @@ export const ApiKeysCard: React.FC<Props> = ({ disabled, onSuccess }) => {
                       onClick={() => setShowAllKeys((value) => !value)}
                     >
                       {showAllKeys
-                        ? tr("Show less")
-                        : tr("Show {0} more", { 0: apiKeys.length - 3 })}
+                        ? t("apiKeys.showLess")
+                        : t("apiKeys.showMore", { count: apiKeys.length - 3 })}
                     </button>
                   </div>
                 ) : null}
@@ -406,16 +396,13 @@ export const ApiKeysCard: React.FC<Props> = ({ disabled, onSuccess }) => {
       )}
       <ConfirmModal
         isOpen={Boolean(apiKeyToRevoke)}
-        title={tr("Revoke API Key")}
+        title={t("apiKeys.revokeTitle")}
         message={
           apiKeyToRevoke
-            ? tr(
-                'Revoke API key "{0}"? Existing integrations using this key will stop working.',
-                { 0: apiKeyToRevoke.name },
-              )
+            ? t("apiKeys.revokeMessage", { name: apiKeyToRevoke.name })
             : ""
         }
-        confirmText={tr("Revoke")}
+        confirmText={t("apiKeys.revoke")}
         onConfirm={() =>
           apiKeyToRevoke && void handleRevokeApiKey(apiKeyToRevoke.id)
         }

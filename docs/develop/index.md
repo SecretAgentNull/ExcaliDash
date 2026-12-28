@@ -1,6 +1,6 @@
 ---
-title: ExcaliDash Local Development
-description: Set up the ExcaliDash frontend and backend locally to develop a self-hosted Excalidraw workspace.
+title: Local Development
+description: Run the ExcaliDash backend, frontend, and VitePress documentation site locally with Node.js 24, SQLite, ESLint, and Playwright tests.
 ---
 
 <script setup>
@@ -9,12 +9,12 @@ import { setupSlides } from "../.vitepress/theme/screenshot-flows";
 
 # Local development
 
-Run the backend and frontend in separate terminals.
+Run the backend and frontend dev servers in separate terminals from a local clone.
 
-## Requirements
+## Prerequisites
 
-- Node.js 24.22.1+ (`nvm use` selects the version in `.nvmrc`)
-- npm 10
+- Node.js `24.22.1+` (`nvm use` picks up `.nvmrc`)
+- npm `10`
 - Git
 
 ## Install dependencies
@@ -31,25 +31,28 @@ npm install
 The frontend pins `@excalidraw/excalidraw` to `0.18.0-17d8904`, the published
 `next` build that includes sticky notes. The stable `0.18.1` release does not
 include them. Keep the exact version and frontend lockfile together when updating;
-prerelease builds can change the embedding API. This build uses `onExcalidrawAPI`
-for the editor callback and `exportScene` for SVG previews.
+prerelease builds can change the embedding API. Where this build differs from the
+stable release:
+
+- `onExcalidrawAPI` delivers the editor API, and `setViewport` replaces `scrollToContent`.
+- `exportScene` replaces the separate SVG, canvas and blob exports; `frontend/src/utils/excalidrawExport.ts` adapts it.
+- The app owns the follow target: `useEditorCollaboration` keeps it and passes it as the `userToFollow` prop.
+
+### Russian
 
 Russian is available as **Русский** in **Settings → Language**, and the same
-saved preference selects the editor's built-in `ru-RU` translation. Russian covers settings, dashboard controls, editor chrome, sharing, history,
-profile, sign-in, onboarding, and administration. Source strings live in
-`frontend/src/locales/ru.ts`; `useTranslation` rerenders UI when the saved locale
-changes. Editor effects use `useEventTranslation` so a language change does not
-reload a drawing or reconnect collaboration. Unknown server diagnostics remain
-unchanged instead of being hidden.
+saved preference selects the editor's built-in `ru-RU` translation. The strings
+live in `frontend/src/i18n/locales/ru.ts`. When upstream adds text, the type check
+fails until it is translated there.
 
-## Configure the apps
+## Configure environment files
 
 ```bash
 cp backend/.env.example backend/.env
 cp frontend/.env.example frontend/.env
 ```
 
-Replace the generated path placeholders in `backend/.env`:
+Update the placeholder paths in `backend/.env`:
 
 ```dotenv
 DATABASE_URL=file:./dev.db
@@ -65,16 +68,27 @@ npm run dev
 
 ## Start the frontend
 
-In another terminal:
+In a second terminal:
 
 ```bash
 cd frontend
 npm run dev
 ```
 
-Open `http://localhost:6767`, then follow the first-run screens below. Select the arrows to move from authentication setup through creating an administrator and opening your first drawing.
+Open `http://localhost:6767` and walk through the first-run setup below.
 
 <ScreenshotCarousel label="First-run setup after starting the local services" :slides="setupSlides" />
+
+## Useful workspace scripts
+
+Run from the repository root:
+
+| Command            | Purpose                                                      |
+| ------------------ | ------------------------------------------------------------ |
+| `npm run check`    | Run Prettier, ESLint, version parity, and env boundary check |
+| `npm run build`    | Build both backend and frontend bundles                      |
+| `npm run test`     | Run backend integration tests and Playwright e2e suites      |
+| `npm run docs:dev` | Start this VitePress docs site locally with live reload      |
 
 ## Fork CI and container publishing
 

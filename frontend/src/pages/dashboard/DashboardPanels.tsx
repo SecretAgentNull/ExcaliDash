@@ -1,25 +1,25 @@
-import { useTranslation } from "../../context/useTranslation";
-import React from "react";
+import React, { memo } from "react";
 import clsx from "clsx";
 import { AlertTriangle, Folder, Inbox, Loader2, Trash2 } from "lucide-react";
 import { DrawingCard } from "../../components/DrawingCard";
 import type { Collection, DrawingSummary } from "../../types";
+import { useLocale } from "../../context/useLocale";
 
 type DragPreviewProps = {
-  drawings: DrawingSummary[];
+  preview: { drawings: DrawingSummary[]; count: number } | null;
 };
 
-export const DragPreview: React.FC<DragPreviewProps> = ({ drawings }) => (
+export const DragPreview: React.FC<DragPreviewProps> = ({ preview }) => (
   <div
     id="drag-preview"
     className="fixed top-[-1000px] left-[-1000px] w-[160px] aspect-[16/10] pointer-events-none"
   >
-    {drawings.length > 0 && (
+    {preview && (
       <div className="relative w-full h-full">
-        {drawings.slice(0, 3).map((drawing, index) => (
+        {preview.drawings.map((drawing, index) => (
           <div
             key={drawing.id}
-            className="absolute inset-0 bg-slate-50 dark:bg-neutral-900 border-2 border-slate-800 dark:border-neutral-700 rounded-xl shadow-sm flex items-center justify-center overflow-hidden"
+            className="absolute inset-0 bg-slate-50 dark:bg-neutral-900 border-2 border-slate-800 dark:border-neutral-600 rounded-xl shadow-hard-sm flex items-center justify-center overflow-hidden"
             style={{
               transform: `translate(${index * 4}px, ${index * 4}px)`,
               zIndex: 3 - index,
@@ -40,9 +40,9 @@ export const DragPreview: React.FC<DragPreviewProps> = ({ drawings }) => (
             )}
           </div>
         ))}
-        {drawings.length > 1 && (
-          <div className="absolute -top-2 -right-2 bg-indigo-600 text-white text-xs font-bold w-6 h-6 rounded-full flex items-center justify-center border-2 border-white shadow-sm z-50">
-            {drawings.length}
+        {preview.count > 1 && (
+          <div className="absolute -top-2 -right-2 bg-indigo-600 text-white text-xs font-bold w-6 h-6 rounded-full flex items-center justify-center border-2 border-slate-800 dark:border-neutral-600 z-50">
+            {preview.count}
           </div>
         )}
       </div>
@@ -61,15 +61,12 @@ export const ViewerActionToast: React.FC<ViewerActionToastProps> = ({
 
   return (
     <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 animate-in fade-in slide-in-from-bottom-2 duration-200">
-      <div className="flex items-center gap-3 px-5 py-3 bg-amber-50 dark:bg-amber-900/30 border-2 border-amber-500 rounded-xl shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] dark:shadow-[4px_4px_0px_0px_rgba(255,255,255,0.1)]">
-        <AlertTriangle
-          size={18}
-          className="text-amber-600 dark:text-amber-400 shrink-0"
-          strokeWidth={3}
-        />
-        <span className="text-sm font-black text-amber-900 dark:text-amber-200">
-          {message}
-        </span>
+      <div
+        className="flex items-center gap-2.5 rounded-xl border-2 border-slate-800 bg-amber-300 px-4 py-2.5 text-sm font-semibold text-slate-900 shadow-hard dark:border-neutral-600"
+        role="status"
+      >
+        <AlertTriangle size={17} className="shrink-0" strokeWidth={2.5} />
+        <span>{message}</span>
       </div>
     </div>
   );
@@ -82,19 +79,20 @@ type FileDropOverlayProps = {
 export const FileDropOverlay: React.FC<FileDropOverlayProps> = ({
   viewTitle,
 }) => {
-  const tr = useTranslation();
+  const { t } = useLocale();
   return (
-    <div className="absolute inset-0 z-50 bg-white/80 backdrop-blur-sm border-4 border-dashed border-indigo-400 rounded-3xl flex flex-col items-center justify-center animate-in fade-in duration-200">
-      <div className="bg-indigo-50 p-6 sm:p-8 rounded-full mb-5 sm:mb-6 shadow-sm">
-        <Inbox size={56} className="text-indigo-600 hidden sm:block" />
-        <Inbox size={44} className="text-indigo-600 sm:hidden" />
+    <div className="absolute inset-0 z-50 flex flex-col items-center rounded-2xl border-2 border-dashed border-indigo-600 bg-white/90 px-4 pt-20 text-center dark:border-indigo-400 dark:bg-neutral-900/95">
+      <div className="ui-tile mb-5 h-16 w-16 bg-indigo-400">
+        <Inbox size={32} />
       </div>
-      <h3 className="text-2xl sm:text-3xl font-bold text-slate-800 mb-2 text-center px-4">
-        {tr("Drop files to import")}{" "}
+      <h3 className="ui-section-title mb-1.5 sm:text-3xl">
+        {t("dashboard.dropFilesTitle")}
       </h3>
-      <p className="text-slate-500 text-base sm:text-lg max-w-sm sm:max-w-md text-center px-4">
-        {tr("Drop .excalidash files here to import them into")}{" "}
-        <span className="font-bold text-indigo-600 mx-1">{viewTitle}</span>
+      <p className="max-w-md text-sm font-medium text-slate-600 sm:text-base dark:text-neutral-300">
+        {t("dashboard.dropFilesDescription")}
+        <span className="mx-1 font-bold text-indigo-600 dark:text-indigo-400">
+          {viewTitle}
+        </span>
       </p>
     </div>
   );
@@ -104,60 +102,61 @@ type DrawingsGridProps = {
   drawings: DrawingSummary[];
   collections: Collection[];
   selectedIds: Set<string>;
-  search: string;
+  emptySearch: string;
   isLoading: boolean;
   isDraggingFile: boolean;
   isTrashView: boolean;
   isSharedView: boolean;
   isSharedCollection: boolean;
-  currentCollection?: Collection;
+  sharedRole?: DrawingSummary["accessLevel"];
   onClearSearch: () => void;
   onToggleSelection: (id: string, event: React.MouseEvent) => void;
   onRename: (id: string, name: string) => void;
   onDelete: (id: string) => void;
   onHide: (id: string) => void;
+  onUnhide: (id: string) => void;
   onDuplicate: (id: string) => void;
   onMoveToCollection: (id: string, collectionId: string | null) => void;
-  onOpenDrawing: (id: string) => void;
-  onMouseDown: (event: React.MouseEvent, id: string) => void;
+  onClick: (drawing: DrawingSummary, event: React.MouseEvent) => void;
   onDragStart: (event: React.DragEvent, id: string) => void;
-  onPreviewGenerated: (id: string, preview: string) => void;
+  onDragEnd: () => void;
+  onPreviewReady: (id: string, preview: string) => () => void;
 };
 
-export const DrawingsGrid: React.FC<DrawingsGridProps> = ({
+export const DrawingsGrid = memo(function DrawingsGrid({
   drawings,
   collections,
   selectedIds,
-  search,
+  emptySearch,
   isLoading,
   isDraggingFile,
   isTrashView,
   isSharedView,
   isSharedCollection,
-  currentCollection,
+  sharedRole,
   onClearSearch,
   onToggleSelection,
   onRename,
   onDelete,
   onHide,
+  onUnhide,
   onDuplicate,
   onMoveToCollection,
-  onOpenDrawing,
-  onMouseDown,
+  onClick,
   onDragStart,
-  onPreviewGenerated,
-}) => {
-  const tr = useTranslation();
-
+  onDragEnd,
+  onPreviewReady,
+}: DrawingsGridProps) {
+  const { t } = useLocale();
   if (isLoading && drawings.length === 0) {
     return (
       <div
-        className="flex justify-center items-center h-64 text-indigo-600"
+        className="flex justify-center items-center h-64 text-indigo-600 dark:text-indigo-400"
         role="status"
-        aria-label={tr("Loading drawings")}
+        aria-label={t("dashboard.loadingDrawings")}
       >
         <Loader2 size={32} className="animate-spin" />
-        <span className="sr-only">{tr("Loading drawings")}</span>
+        <span className="sr-only">{t("dashboard.loadingDrawings")}</span>
       </div>
     );
   }
@@ -171,78 +170,54 @@ export const DrawingsGrid: React.FC<DrawingsGridProps> = ({
       style={{ gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))" }}
     >
       {drawings.length === 0 ? (
-        <div className="col-span-full flex flex-col items-center justify-center py-16 sm:py-32 text-slate-400 dark:text-neutral-500 border-2 border-dashed border-slate-200 dark:border-neutral-700 rounded-3xl bg-slate-50/50 dark:bg-neutral-800/50">
-          <div className="w-20 h-20 bg-white dark:bg-slate-800 rounded-full shadow-sm border border-slate-100 dark:border-slate-700 flex items-center justify-center mb-6">
-            {isTrashView ? (
-              <Trash2
-                size={32}
-                className="text-slate-300 dark:text-slate-600"
-              />
-            ) : (
-              <Inbox size={32} className="text-slate-300 dark:text-slate-600" />
-            )}
+        <div className="col-span-full flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-400 bg-white/60 px-4 py-16 text-center sm:py-32 dark:border-neutral-600 dark:bg-neutral-900/50">
+          <div className="ui-tile mb-5 h-16 w-16 -rotate-6 bg-white text-slate-600 dark:bg-neutral-800 dark:text-neutral-300">
+            {isTrashView ? <Trash2 size={28} /> : <Inbox size={28} />}
           </div>
-          <p className="text-lg font-semibold text-slate-600 dark:text-slate-400">
-            {isTrashView ? tr("Your trash is empty") : tr("No drawings found")}
+          <p className="ui-section-title">
+            {isTrashView
+              ? t("dashboard.trashEmpty")
+              : t("dashboard.noDrawings")}
           </p>
-          {!isTrashView && (
-            <p className="text-sm mt-2 text-slate-400 dark:text-neutral-500 max-w-xs text-center">
-              {search
-                ? tr('No results for "{0}"', { 0: search })
-                : tr("Create a new drawing to get started!")}
+          {!isTrashView && emptySearch && (
+            <p className="mt-1 max-w-xs text-sm font-medium text-slate-600 dark:text-neutral-400">
+              {t("dashboard.noResults", { search: emptySearch })}
             </p>
           )}
-          {search && (
+          {emptySearch && (
             <button
               onClick={onClearSearch}
               className="ui-button-secondary mt-4"
             >
-              {tr("Clear search")}{" "}
+              {t("dashboard.clearSearch")}
             </button>
           )}
         </div>
       ) : (
-        drawings.map((drawing) => {
-          const cardDrawing =
-            isSharedCollection && currentCollection?.sharedRole
-              ? { ...drawing, accessLevel: currentCollection.sharedRole }
-              : drawing;
-          return (
-            <DrawingCard
-              key={drawing.id}
-              drawing={cardDrawing}
-              collections={collections}
-              isSelected={selectedIds.has(drawing.id)}
-              isTrash={isTrashView}
-              isSharedCollection={isSharedCollection}
-              isShared={isSharedView || isSharedCollection}
-              onToggleSelection={(event) =>
-                onToggleSelection(drawing.id, event)
-              }
-              onRename={onRename}
-              onDelete={onDelete}
-              onHide={isSharedView ? onHide : undefined}
-              onDuplicate={onDuplicate}
-              onMoveToCollection={onMoveToCollection}
-              onClick={(id, event) => {
-                if (
-                  selectedIds.size > 0 ||
-                  event.shiftKey ||
-                  event.metaKey ||
-                  event.ctrlKey
-                ) {
-                  onToggleSelection(id, event);
-                } else {
-                  onOpenDrawing(id);
-                }
-              }}
-              onMouseDown={onMouseDown}
-              onDragStart={onDragStart}
-              onPreviewGenerated={onPreviewGenerated}
-            />
-          );
-        })
+        drawings.map((drawing) => (
+          <DrawingCard
+            key={drawing.id}
+            drawing={drawing}
+            sharedRole={sharedRole}
+            collections={collections}
+            isSelected={selectedIds.has(drawing.id)}
+            isTrash={isTrashView}
+            isSharedCollection={isSharedCollection}
+            isShared={isSharedView || isSharedCollection}
+            onToggleSelection={onToggleSelection}
+            onRename={onRename}
+            onDelete={onDelete}
+            onHide={isSharedView ? onHide : undefined}
+            onUnhide={isSharedView ? onUnhide : undefined}
+            onDuplicate={onDuplicate}
+            onMoveToCollection={onMoveToCollection}
+            onClick={onClick}
+            onDragStart={onDragStart}
+            onDragEnd={onDragEnd}
+            onPreviewReady={onPreviewReady}
+          />
+        ))
       )}
     </div>
   );
-};
+});

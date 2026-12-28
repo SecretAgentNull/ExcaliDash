@@ -1,8 +1,8 @@
-import { useEventTranslation } from "../../context/useTranslation";
 import { useEffect } from "react";
 import type { RefObject } from "react";
 import { toast } from "sonner";
-import * as api from "../../api";
+import { translateCurrent } from "../../i18n";
+import { saveLibraryItems } from "./librarySync";
 
 type UseLibraryImportFromUrlParams = {
   excalidrawAPIRef: RefObject<any>;
@@ -15,8 +15,6 @@ export const useLibraryImportFromUrl = ({
   isReady,
   user,
 }: UseLibraryImportFromUrlParams) => {
-  const tr = useEventTranslation();
-
   useEffect(() => {
     if (!isReady || !excalidrawAPIRef.current) return;
     const hash = window.location.hash;
@@ -30,10 +28,10 @@ export const useLibraryImportFromUrl = ({
         try {
           parsedUrl = new URL(libraryUrl, window.location.href);
         } catch {
-          throw new Error(tr("Invalid library URL"));
+          throw new Error("Invalid library URL");
         }
         if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") {
-          throw new Error(tr("Library URL must use http(s)"));
+          throw new Error("Library URL must use http(s)");
         }
         const isLocalhost =
           parsedUrl.hostname === "localhost" ||
@@ -42,13 +40,14 @@ export const useLibraryImportFromUrl = ({
         const isCrossOrigin = parsedUrl.origin !== window.location.origin;
         if (isCrossOrigin) {
           const ok = window.confirm(
-            tr(
-              "Import library from external site?\n\n{0}\n\nOnly continue if you trust this source.",
-              { 0: parsedUrl.origin },
-            ),
+            translateCurrent("editor.library.confirmExternal", {
+              origin: parsedUrl.origin,
+            }),
           );
           if (!ok) {
-            toast.info(tr("Library import canceled"), { id: "library-import" });
+            toast.info(translateCurrent("editor.library.canceled"), {
+              id: "library-import",
+            });
             window.history.replaceState(
               null,
               "",
@@ -62,33 +61,31 @@ export const useLibraryImportFromUrl = ({
           parsedUrl.protocol === "http:" &&
           !isLocalhost
         ) {
-          throw new Error(tr("Insecure http:// library URL is not allowed"));
+          throw new Error("Insecure http:// library URL is not allowed");
         }
-        toast.loading(tr("Importing library..."), { id: "library-import" });
+        toast.loading(translateCurrent("editor.library.importing"), {
+          id: "library-import",
+        });
         const response = await fetch(parsedUrl.toString(), {
           credentials: "omit",
         });
         if (!response.ok) {
-          throw new Error(
-            tr("Failed to fetch library: {0}", { 0: response.statusText }),
-          );
+          throw new Error(`Failed to fetch library: ${response.statusText}`);
         }
         const blob = await response.blob();
         if (blob.size > 10 * 1024 * 1024) {
-          throw new Error(tr("Library file is too large"));
+          throw new Error("Library file is too large");
         }
-        await excalidrawAPIRef.current.updateLibrary({
+        const updatedItems = await excalidrawAPIRef.current.updateLibrary({
           libraryItems: blob,
           merge: true,
           defaultStatus: "published",
           openLibraryMenu: true,
         });
-        const updatedItems =
-          excalidrawAPIRef.current.getAppState().libraryItems || [];
         if (user) {
-          await api.updateLibrary([...updatedItems]);
+          await saveLibraryItems(updatedItems ?? []);
         }
-        toast.success(tr("Library imported successfully"), {
+        toast.success(translateCurrent("editor.library.imported"), {
           id: "library-import",
         });
         window.history.replaceState(
@@ -98,9 +95,11 @@ export const useLibraryImportFromUrl = ({
         );
       } catch (err) {
         console.error("[Editor] Failed to import library:", err);
-        toast.error(tr("Failed to import library"), { id: "library-import" });
+        toast.error(translateCurrent("editor.library.failed"), {
+          id: "library-import",
+        });
       }
     };
     importLibraryFromUrl();
-  }, [tr, excalidrawAPIRef, isReady, user]);
+  }, [excalidrawAPIRef, isReady, user]);
 };

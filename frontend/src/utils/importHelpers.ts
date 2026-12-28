@@ -1,6 +1,6 @@
-import { englishTranslation, type Translator } from "../locales";
-import { exportScene } from "@excalidraw/excalidraw";
+import { createLegacyExports } from "./excalidrawExport";
 import { api } from "../api";
+import { translateCurrent as t } from "../i18n";
 
 type ExcalidrawLikeData = {
   type?: unknown;
@@ -93,20 +93,16 @@ export const makeSvgPreview = async (
   appState: Record<string, any>,
   files: Record<string, any>,
 ) => {
-  return exportScene({
-    type: "svg",
-    data: {
-      elements,
-      appState: {
-        ...appState,
-        viewBackgroundColor: appState.viewBackgroundColor || "#ffffff",
-      },
-      files: files || {},
+  const { exportScene } = await import("@excalidraw/excalidraw");
+  return createLegacyExports(exportScene).exportToSvg({
+    elements,
+    appState: {
+      ...appState,
+      exportBackground: true,
+      viewBackgroundColor: appState.viewBackgroundColor || "#ffffff",
     },
-    config: {
-      padding: 10,
-      canvasBackgroundColor: appState.viewBackgroundColor || "#ffffff",
-    },
+    files: files || {},
+    exportPadding: 10,
   });
 };
 
@@ -147,7 +143,6 @@ const basenameWithoutExt = (filePath: string): string => {
 export const importLegacyZip = async (
   file: File,
   targetCollectionId: string | null,
-  tr: Translator = englishTranslation,
 ): Promise<{ success: number; failed: number; errors: string[] }> => {
   const errors: string[] = [];
   let success = 0;
@@ -162,12 +157,7 @@ export const importLegacyZip = async (
     return {
       success: 0,
       failed: 1,
-      errors: [
-        tr(
-          '{0}: This looks like an ExcaliDash backup (.excalidash). Use "Import Backup" instead of Legacy Import.',
-          { "0": file.name },
-        ),
-      ],
+      errors: [`${file.name}: ${t("import.errors.looksLikeBackup")}`],
     };
   }
   const collectionResolver = createCollectionResolver();
@@ -179,11 +169,7 @@ export const importLegacyZip = async (
     return {
       success: 0,
       failed: 1,
-      errors: [
-        tr("{0}: Zip contains no .excalidraw/.json drawings.", {
-          "0": file.name,
-        }),
-      ],
+      errors: [`${file.name}: ${t("import.errors.zipNoDrawings")}`],
     };
   }
   for (const entry of drawableEntries) {
@@ -194,7 +180,7 @@ export const importLegacyZip = async (
       try {
         parsed = JSON.parse(raw);
       } catch {
-        throw new Error(tr("Invalid JSON: {0}", { "0": entryName }));
+        throw new Error(t("import.errors.invalidJson", { name: entryName }));
       }
       if (isLegacyExportJson(parsed)) {
         const exportJson = parsed;
@@ -207,10 +193,7 @@ export const importLegacyZip = async (
           if (!extracted) {
             failed += 1;
             errors.push(
-              tr(
-                "{0}:{1}: drawing {2}: Invalid structure (missing elements/appState)",
-                { "0": file.name, "1": entryName, "2": i + 1 },
-              ),
+              `${file.name}:${entryName}: ${t("import.errors.invalidLegacyDrawing", { number: i + 1 })}`,
             );
             continue;
           }
@@ -236,7 +219,7 @@ export const importLegacyZip = async (
             name:
               typeof d.name === "string" && d.name.trim().length > 0
                 ? d.name
-                : tr("Imported Drawing {0}", { "0": i + 1 }),
+                : t("import.defaultNameNumbered", { number: i + 1 }),
             elements: extracted.elements,
             appState: extracted.appState,
             files: extracted.files || null,
@@ -255,7 +238,7 @@ export const importLegacyZip = async (
       const extracted = extractDrawingData(parsed);
       if (!extracted)
         throw new Error(
-          tr("Invalid drawing structure: {0}", { "0": entryName }),
+          t("import.errors.invalidDrawingStructure", { name: entryName }),
         );
       let collectionId: string | null = null;
       if (targetCollectionId !== null) collectionId = targetCollectionId;
@@ -275,7 +258,7 @@ export const importLegacyZip = async (
         name:
           basenameWithoutExt(entryName) ||
           basenameWithoutExt(file.name) ||
-          "Imported Drawing",
+          t("import.defaultName"),
         elements: extracted.elements,
         appState: extracted.appState,
         files: extracted.files || null,
@@ -291,7 +274,7 @@ export const importLegacyZip = async (
     } catch (err: any) {
       failed += 1;
       errors.push(
-        `${file.name}:${entryName}: ${err?.message || "Failed to import zip entry"}`,
+        `${file.name}:${entryName}: ${err?.message || t("import.errors.zipEntryFailed")}`,
       );
     }
   }
